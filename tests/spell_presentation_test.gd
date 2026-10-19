@@ -5,7 +5,7 @@ extends SceneTree
 const PLAYER := preload("res://scenes/player/slime_player.tscn")
 const DUNGEON_PLAYER := preload("res://scripts/dungeon/dungeon_player.gd")
 const INPUT_SETUP := preload("res://scripts/input_setup.gd")
-const OUT := "res://output/spell_juice_2026_10_15/"
+const OUT := "res://output/current_validation/spell_presentation/"
 var checks: Array[Dictionary] = []
 var failures: Array[String] = []
 var done := false

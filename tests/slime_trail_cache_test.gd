@@ -22,19 +22,6 @@ func _run() -> void:
 		for splash in trail._splashes: splash.erase("settled_coverage")
 		trail._draw_effect()
 		_report("C01 cached/cold turn + splashes age %.2f" % age,"" if cached==_triangle_signature(trail) else "Cached geometry differs")
-		# The saved pre-optimization code is optional evidence for this local run.
-		var path := "res://output/keepers_ink_performance_2026_10_08/trail_baseline.gd"
-		if ResourceLoader.exists(path):
-			var original: SlimeGroundTrail = load(path).new()
-			original.setup(hero)
-			fixture.add_child(original)
-			original.set_physics_process(false)
-			original._samples=trail._samples.duplicate(true)
-			original._splashes=trail._splashes.duplicate(true)
-			original._age=age
-			original._draw_effect()
-			_report("C02 old/new triangle colors age %.2f" % age,"" if cached==_triangle_signature(original) else "Original geometry differs")
-			original.free()
 	trail.clear_for_room_change()
 	_report("C03 restart clears geometry and caches","" if trail._samples.is_empty() and trail._splashes.is_empty() and trail._support_cache.is_empty() and trail.mesh.get_surface_count()==0 else "Stale trail after reset")
 	await _discard(fixture)

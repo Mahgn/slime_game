@@ -266,10 +266,14 @@ func _die() -> void:
 	remove_from_group(&"enemies")
 	set_physics_process(false)
 	set_process(false)
-	# Keep only the pausable art in the room; the combat actor dies immediately.
-	# Room teardown owns and removes these remains, including during the animation.
-	model.reparent(get_parent(), true)
-	model.play_death(global_position)
+	_leave_remains()
 	phase_changed.emit(self, &"dead")
 	died.emit(self, drop_ability_id, global_position)
 	queue_free()
+
+
+func _leave_remains() -> void:
+	# The presentation owns its remains; subclasses can replace the model
+	# without duplicating death, rewards or combat cleanup.
+	model.reparent(get_parent(), true)
+	model.play_death(global_position)

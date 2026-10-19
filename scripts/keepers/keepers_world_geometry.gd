@@ -17,9 +17,6 @@ func build_world(rooms: Dictionary, connections: Array) -> void:
 		child.queue_free()
 	room_nodes.clear()
 	_batches.clear()
-	cutaway = SlimeRoomCutaway.new()
-	cutaway.name = "WorldArchitecturalCutaway"
-	add_child(cutaway)
 	for id: String in rooms:
 		var shell: SlimeKeepersWorldGeometry = get_script().new()
 		shell.name = "Room_" + id

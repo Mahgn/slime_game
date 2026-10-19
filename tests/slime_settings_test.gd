@@ -1,11 +1,10 @@
 extends Node
 
 const INPUT_SETUP = preload("res://scripts/input_setup.gd")
-const TEST_PATH := "res://output/level_cleanup/test_settings.cfg"
+const TEST_PATH := "res://output/current_validation/settings/test_settings.cfg"
 const ROOM_CASES := [
 	["FIXTURE", "res://tests/helpers/combat_fixture.tscn", "_pause_panel"],
-	["WORKSPACE", "res://scenes/level_workspace.tscn", "_pause_panel"],
-	["OPENING", "res://scenes/opening/opening_route.tscn", "_pause_panel"],
+	["DUNGEON", "res://scenes/dungeon/dungeon_route.tscn", "_pause_panel"],
 ]
 
 var _failures := 0
@@ -175,6 +174,15 @@ func _check_room_pause(room_case: Array) -> bool:
 	var room := (load(room_case[1]) as PackedScene).instantiate()
 	get_tree().root.add_child(room)
 	await get_tree().process_frame
+	if room is SlimeKeepersWorld:
+		for frame in 1000:
+			if not room._transitioning:
+				break
+			await get_tree().process_frame
+		if room._transitioning:
+			room.queue_free()
+			await get_tree().process_frame
+			return false
 	var menu := room.get(room_case[2]) as SlimePauseMenu
 	if menu == null:
 		room.queue_free()

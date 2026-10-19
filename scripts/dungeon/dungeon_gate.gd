@@ -3,6 +3,7 @@ extends Node3D
 const RECEIVER: Script = preload("res://scripts/dungeon/dungeon_property_receiver.gd")
 const PERIOD: float = 6.5
 var phase_offset: float = 0.0
+var drive_offset := Vector3.ZERO
 var width: float = 2.7
 var elapsed: float = 0.0
 var frozen_seconds: float = 0.0
@@ -34,19 +35,23 @@ func _ready() -> void:
 		_box(moving_body, Vector3(-width*0.5 + width*float(index)/8.0,0.85,0), Vector3(0.075,1.7,0.14), steel)
 	for height: float in [0.12, 1.65]:
 		_box(moving_body, Vector3(0,height,0), Vector3(width,0.14,0.16), steel)
-	# The open gate must remain supported when the surrounding wall is cut away.
+	# The open grate retracts into a floor cassette, leaving no overhead frame
+	# between the freely orbiting camera and the bridge.
 	var frame := Node3D.new()
 	frame.name = "IndependentGateFrame"
 	add_child(frame)
 	for side: int in [-1,1]:
-		_box(frame, Vector3(float(side)*(width*0.5+0.2),1.92,0), Vector3(0.25,3.84,0.32), dark)
-	_box(frame, Vector3(0,3.84,0), Vector3(width+0.65,0.18,0.36), dark)
+		_box(frame, Vector3(float(side)*(width*0.5+0.2),0.42,0), Vector3(0.25,0.84,0.38), dark)
+	_box(frame, Vector3(0,-1.04,0), Vector3(width+0.38,2.08,0.40), dark)
+	_box(frame, Vector3(0,0.008,0), Vector3(width+0.12,0.016,0.28), dark)
+	for side: int in [-1,1]:
+		_box(frame, Vector3(0,0.024,float(side)*0.19), Vector3(width+0.38,0.048,0.08), steel)
 	gear = RECEIVER.new() as StaticBody3D
 	gear.set("mechanism", self)
 	gear.name = "ExposedDrive"
 	gear.collision_layer = 1
 	gear.collision_mask = 0
-	gear.position = Vector3(width*0.5+0.57,0.7,0)
+	gear.position = Vector3(width*0.5+0.57,0.7,0)+drive_offset
 	add_child(gear)
 	var receiver_shape: CollisionShape3D = CollisionShape3D.new()
 	var receiver_sphere: SphereShape3D = SphereShape3D.new()
@@ -64,8 +69,10 @@ func _ready() -> void:
 	gear_mesh.rotation.x = PI*0.5
 	gear.add_child(gear_mesh)
 	# A visible bracket and spindle connect the wheel to the fixed post.
-	_box(frame, Vector3(width*0.5+0.4,0.7,0.12), Vector3(0.5,0.14,0.14), dark)
-	_box(frame, Vector3(width*0.5+0.57,0.7,0.04), Vector3(0.12,0.12,0.3), steel)
+	_box(frame, Vector3(width*0.5+0.4,0.7,0.12)+drive_offset, Vector3(0.5,0.14,0.14), dark)
+	_box(frame, Vector3(width*0.5+0.57,0.7,0.04)+drive_offset, Vector3(0.12,0.12,0.3), steel)
+	if not drive_offset.is_zero_approx():
+		_box(frame, Vector3(width*0.5+0.57,0.35,0)+drive_offset, Vector3(0.30,0.70,0.30), dark)
 	_update_lift(0.0)
 
 
@@ -81,8 +88,11 @@ func _physics_process(delta: float) -> void:
 func _update_lift(_delta: float) -> void:
 	var cycle: float = fposmod(elapsed+phase_offset, PERIOD)
 	lift = 2.0 if cycle < 3.1 else (lerpf(2.0,0.0,(cycle-3.1)/0.6) if cycle < 3.7 else (0.0 if cycle < 5.5 else lerpf(0.0,2.0,(cycle-5.5)/1.0)))
-	moving_body.position.y = lift
-	var low: bool = lift < 0.7
+	moving_body.position.y = -lift
+	# Contact begins as the rising grate emerges from its cassette. Waiting
+	# for the former overhead gate threshold would let it lift the actor
+	# above the contact volume before applying this cycle's single hit.
+	var low: bool = not is_open()
 	if low and not _was_low:
 		_hits.clear()
 		for actor: Node in get_tree().get_nodes_in_group(&"player"):
@@ -115,7 +125,7 @@ func receive_dungeon_property(ability_id: StringName, rank: int) -> bool:
 
 
 func is_open() -> bool:
-	return lift > 1.1
+	return lift > 1.72
 
 
 func _box(parent: Node3D, at: Vector3, size: Vector3, material: Material) -> void:

@@ -25,9 +25,6 @@ func build_room(room: Dictionary) -> void:
 	_theme = String(room.get("theme", "entry"))
 	var exits: Variant = room.get("exits", [])
 	_exit_count = exits.size() if exits is Array else int(exits)
-	cutaway = SlimeRoomCutaway.new()
-	cutaway.name = "ArchitecturalCutaway"
-	add_child(cutaway)
 	_run_materials()
 	_run_shell()
 	_floor_composition()

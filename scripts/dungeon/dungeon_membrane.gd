@@ -1,5 +1,6 @@
 extends StaticBody3D
 
+var passage_width: float = 7.1
 var intact: bool = true
 var strength: int = 2
 var _visual: MeshInstance3D
@@ -11,7 +12,7 @@ func _ready() -> void:
 	collision_mask = 0
 	_shape = CollisionShape3D.new()
 	var volume: BoxShape3D = BoxShape3D.new()
-	volume.size = Vector3(0.27,1.7,3.3)
+	volume.size = Vector3(0.27,1.7,passage_width)
 	_shape.shape = volume
 	_shape.position.y = 0.85
 	add_child(_shape)
@@ -25,7 +26,7 @@ func _ready() -> void:
 	material.roughness = 0.95
 	_visual.material_override = material
 	add_child(_visual)
-	# This gameplay obstacle keeps its own rooted frame when nearby walls fade.
+	# Frame and membrane span the same physical opening.
 	var support := Node3D.new()
 	support.name = "IndependentMembraneFrame"
 	add_child(support)
@@ -33,14 +34,14 @@ func _ready() -> void:
 	frame_material.albedo_color = Color("515b42")
 	frame_material.roughness = 0.95
 	for side in [-1.0, 1.0]:
-		_support_part(support, Vector3(0,0.92,side*1.7), Vector3(0.4,1.84,0.14), frame_material)
-	_support_part(support, Vector3(0,1.78,0), Vector3(0.4,0.14,3.54), frame_material)
-	_support_part(support, Vector3(0,0.05,0), Vector3(0.4,0.1,3.54), frame_material)
+		_support_part(support, Vector3(0,0.92,side*(passage_width*0.5)), Vector3(0.4,1.84,0.14), frame_material)
+	_support_part(support, Vector3(0,1.78,0), Vector3(0.4,0.14,passage_width+0.14), frame_material)
+	_support_part(support, Vector3(0,0.05,0), Vector3(0.4,0.1,passage_width+0.14), frame_material)
 	for row: int in 5:
 		var rib: MeshInstance3D = MeshInstance3D.new()
 		var rib_mesh: CapsuleMesh = CapsuleMesh.new()
 		rib_mesh.radius = 0.04
-		rib_mesh.height = 3.25
+		rib_mesh.height = passage_width-0.05
 		rib.mesh = rib_mesh
 		rib.material_override = material
 		rib.rotation.x = PI*0.5

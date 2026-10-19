@@ -17,21 +17,18 @@ CHECKS = [
     ('attack_profiles', 'attack_feedback_profiles_test'),
     ('combat_impact', 'combat_impact_test'),
     ('combat_camera', 'combat_camera_test'),
+    ('dungeon_creature', 'dungeon_creature_test'),
+    ('dungeon_camera', 'dungeon_camera_test'),
     ('dungeon', 'dungeon_route_test'),
-    ('keepers_facility', 'keepers_facility_test'),
-    ('keepers_world', 'keepers_world_test'),
-    ('keepers_world_ai', 'keepers_world_ai_test'),
-    ('keepers_run', 'keepers_run_test'),
-    ('keepers_run_edges', 'keepers_run_edges_test'),
-    ('keepers', 'keepers_level_test'),
-    ('cutaway', 'wall_cutaway_test'),
-    ('cutaway_aim', 'cutaway_aim_test'),
+    ('dungeon_ink', 'dungeon_ink_test'),
     ('foundation', 'isometric_foundation_test'),
-    ('opening', 'opening_route_test'),
     ('cleanup', 'project_cleanup_test'), ('isometric', 'isometric_test'),
     ('controls', 'hades_controls_test'),
     ('abilities', 'ability_regression_test'), ('movement', 'slime_movement_test'),
     ('whip', 'whip_contact_test'), ('trace', 'slime_trace_edge_test'),
+    ('trail_cache', 'slime_trail_cache_test'),
+    ('projectile_cache', 'projectile_mesh_cache_test'),
+    ('armorer_cache', 'armorer_mesh_cache_test'),
     ('spitter', 'spitter_model_test'), ('save', 'checkpoint_store_test'),
 ]
 
@@ -98,7 +95,10 @@ def main():
 
     if args.mode == 'test':
         cases = [('import', ['--headless', '--editor', '--import', '--quit'])]
-        cases += [(name, ['--headless', '--fixed-fps', '60', '--script', 'res://tests/' + script + '.gd']) for name, script in CHECKS]
+        # Hitstop checks use real elapsed time. Fast fixed-step execution would
+        # advance their simulation watchdog while the wall clock is waiting.
+        cases += [(name, ['--headless', *([] if name == 'combat_impact' else ['--fixed-fps', '60']), '--script', 'res://tests/' + script + '.gd',
+                         *(['--', '--output=' + (output / name).as_posix()] if name in ('dungeon_creature', 'dungeon_camera', 'dungeon_ink') else [])]) for name, script in CHECKS]
         cases += [('settings', ['--headless', '--fixed-fps', '60', 'res://tests/slime_settings_test.tscn'])]
         exit_code = 0
         for name, command_args in cases:
@@ -108,9 +108,7 @@ def main():
             if code:
                 exit_code = code
         return exit_code
-    if args.mode == 'capture':
-        return run('capture', ['--resolution', '1280x720', '--fixed-fps', '60', '--script', 'res://tests/opening_route_test.gd', '--', '--capture'], checked=True)
-    if args.mode == 'dungeon_capture':
+    if args.mode in ('capture', 'dungeon_capture'):
         return run('dungeon-native', ['--resolution', '1280x720', '--fixed-fps', '60', '--script', 'res://tests/dungeon_route_test.gd', '--', '--capture'], checked=True)
     return run(args.mode, ['--editor'] if args.mode == 'editor' else [])
 

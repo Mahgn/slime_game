@@ -14,7 +14,6 @@ const TRIM := Color("444740")
 const WOOD := Color("64452e")
 const COPPER := Color("71573c")
 
-var cutaway: SlimeRoomCutaway
 var _batches: Dictionary = {}
 var _stone: StandardMaterial3D
 var _metal: StandardMaterial3D
@@ -32,9 +31,6 @@ var _cold_window: StandardMaterial3D
 
 func build() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
-	cutaway = SlimeRoomCutaway.new()
-	cutaway.name = "ArchitecturalCutaway"
-	add_child(cutaway)
 	_stone = _vertex_material(0.91)
 	_metal = _vertex_material(0.47, 0.66)
 	_cloth = _vertex_material(1.0)

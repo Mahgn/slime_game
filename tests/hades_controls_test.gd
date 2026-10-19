@@ -83,7 +83,7 @@ func _run() -> void:
 	_check(player.global_position.z > -1.6 and player.global_position.z < -1.0, "fast movement remains blocked by physical wall")
 	wall.queue_free()
 	_release()
-	var output := "res://output/hades_controls_2026_10_06/metrics-%d.json" % ticks
+	var output := "res://output/current_validation/controls/metrics-%d.json" % ticks
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output.get_base_dir()))
 	var file := FileAccess.open(output, FileAccess.WRITE)
 	file.store_string(JSON.stringify({"physics_ticks": ticks, "samples": samples, "reverse_seconds": float(reverse_ticks) / ticks, "assertions": assertions, "failures": failures}, "\t") + "\n")

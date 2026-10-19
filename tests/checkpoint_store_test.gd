@@ -1,7 +1,7 @@
 extends SceneTree
 
 const STORE_SCRIPT = preload("res://scripts/progression/checkpoint_store.gd")
-const ROOT := "res://output/level_cleanup/save_store_test.json"
+const ROOT := "res://output/current_validation/save/save_store_test.json"
 
 var failures := 0
 
@@ -11,6 +11,7 @@ func _init() -> void:
 
 
 func _run() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(ROOT.get_base_dir()))
 	var store: CheckpointStore = STORE_SCRIPT.new(ROOT)
 	for suffix in ["", ".bak", ".rejected", ".future", ".tmp", ".bak.tmp"]:
 		if FileAccess.file_exists(ROOT + suffix):

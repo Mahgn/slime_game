@@ -2,7 +2,7 @@ extends SceneTree
 
 const MENU = preload("res://scenes/launch.tscn")
 const FIXTURE = preload("res://tests/helpers/combat_fixture.tscn")
-const MENU_SETTINGS := "res://output/level_cleanup/menu_test_settings.cfg"
+const MENU_SETTINGS := "res://output/current_validation/cleanup/menu_test_settings.cfg"
 var failures := 0
 
 
@@ -18,7 +18,7 @@ func _run() -> void:
 	root.add_child(watchdog)
 	watchdog.timeout.connect(func() -> void: printerr("FAIL cleanup watchdog"); quit(124))
 	watchdog.start()
-	for directory in ["scenes/levels", "scenes/art_review", "scripts/levels", "scripts/art_review", "slime_lab"]:
+	for directory in ["scenes/levels", "scenes/art_review", "scripts/levels", "scripts/art_review", "slime_lab", "scenes/opening", "scenes/keepers", "scripts/opening", "resources/opening", "scenes/visibility_lab", "scenes/visibility_combat", "scripts/visibility_lab", "scripts/visibility_combat", "shaders/visibility_lab", "shaders/visibility_combat"]:
 		var remaining := _old_runtime_files("res://" + directory)
 		if not remaining.is_empty():
 			print("CLEANUP_REMAINS ", remaining)
@@ -34,7 +34,7 @@ func _run() -> void:
 	for button in menu.find_children("*", "Button", true, false):
 		if button.is_visible_in_tree():
 			captions.append(button.text)
-	_check(captions == ["Играть", "Вступительные комнаты", "Путь смотрителя · новый корпус", "Котельная смотрителя", "Настройки", "Выход"], "menu exposes dungeon, retained routes, settings and exit")
+	_check(captions == ["Играть", "Настройки", "Выход"], "menu exposes only the main dungeon, settings and exit")
 	var settings_button := menu.find_child("SettingsButton", true, false) as Button
 	settings_button.pressed.emit()
 	await _frames(2)
@@ -176,7 +176,7 @@ func _old_runtime_files(root_path: String) -> Array[String]:
 	var remaining: Array[String] = []
 	if not DirAccess.dir_exists_absolute(root_path):
 		return remaining
-	# Scan only the five retired roots above. User backups and local output may
+	# Scan only the retired roots above. User backups and local output may
 	# remain there, but an old scene, script or runtime resource must still fail.
 	var pending: Array[Dictionary] = [{"path": root_path, "depth": 0}]
 	var scanned_entries := 0

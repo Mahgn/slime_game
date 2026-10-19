@@ -7,8 +7,8 @@ var _map_copy: Label
 
 func _build_hud() -> void:
 	super._build_hud()
-	var camera_hint := _label(_chrome, "Поворот: зажми колёсико и потяни ← / →\nКолесо — масштаб", 14, MUTED)
-	camera_hint.name = "CameraGestureHint"
+	var camera_hint := _label(_chrome, "Колесо — масштаб", 14, MUTED)
+	camera_hint.name = "CameraScaleHint"
 	camera_hint.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	camera_hint.offset_left = -430
 	camera_hint.offset_right = -24
@@ -22,7 +22,7 @@ func _build_hud() -> void:
 	title.add_theme_font_override("font", TITLE_FONT)
 	_map_copy = _label(box, "", 20, PAPER)
 	_map_copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_map_copy.text = "Выводные залы\n    ↙                         ↘\nГрибные сады   ↔   Водосбор\n    ↘                         ↙\nСлужебные галереи\n                ↓\nВерхний рубеж → Поверхность"
+	_map_copy.text = "Пробуждение → Кормовое помещение\n\nВодный путь: Водосбор → Мастерская\nВыводной путь: Выводная → Оранжерея → Мастерская\nОбход: Оранжерея → Кладовая ядра → Мастерская\nКислотный проход: Водосбор ↔ Оранжерея\n\nМастерская → Зал стража → К семье"
 	_button(box, "Вернуться в игру · M / Esc", close_map)
 	_map.hide()
 
@@ -45,6 +45,12 @@ func _refresh() -> void:
 
 func _definition(ability_id: StringName) -> AbilityDefinition:
 	return _player.get_ability_definition(ability_id) if is_instance_valid(_player) else null
+
+
+func _navigation_text(room: Dictionary) -> String:
+	if String(_route.get("room_id")) == "summit":
+		return "Выход за стражем · обратный путь остаётся открытым"
+	return super._navigation_text(room)
 
 
 func _refresh_loadout() -> void:
@@ -82,7 +88,7 @@ func show_ending(won: bool) -> void:
 	close_map()
 	super.show_ending(won)
 	_ending_title.text = "Путь домой открыт" if won else "Мастер готовит новую попытку"
-	_ending_body.text = "Испытание пройдено. Привязка снята.\nТеперь можно вернуться к своей семье." if won else "Ты вернёшься в распределительный зал.\nПриёмы придётся собрать заново.\nЗнания о подземелье остаются с тобой."
+	_ending_body.text = "Испытание пройдено. Привязка снята.\nТеперь можно вернуться к своей семье." if won else "Ты вернёшься во двор пробуждения.\nПриёмы придётся собрать заново.\nЗнания о водосборе остаются с тобой."
 	_retry.text = "Вернуться в начало"
 	var restart: Button = _ending.find_child("RestartRunButton",true,false) as Button
 	restart.visible = won

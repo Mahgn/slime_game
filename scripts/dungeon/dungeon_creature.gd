@@ -6,6 +6,8 @@ var _creature_art: Node3D
 var _impact_pose: SlimeActorHitVisual
 var _legs: Array[Node3D] = []
 var _crawl_time: float = 0.0
+var retreat_footprint := PackedVector2Array()
+var retreat_origin := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -57,11 +59,30 @@ func _process(delta: float) -> void:
 	_creature_art.position.y = sin(_crawl_time * 2.0) * 0.018
 
 
-func _die() -> void:
+func _leave_remains() -> void:
 	if is_instance_valid(_impact_pose):
 		_impact_pose.reparent(get_parent(), true)
 		_impact_pose.become_remains(global_position)
-	super._die()
+	# The hidden inherited frog stays on the actor and is freed with it.
+
+
+func _can_retreat(direction: Vector3) -> bool:
+	if not retreat_footprint.is_empty():
+		var collider := get_node("CollisionShape3D") as CollisionShape3D
+		var capsule := collider.shape as CapsuleShape3D
+		var radius := capsule.radius * maxf(collider.global_basis.x.length(), collider.global_basis.z.length()) + BODY_CLEARANCE
+		var forward := Vector3(direction.x, 0.0, direction.z).normalized()
+		# A supported neighboring floor can still be outside the visible room.
+		# Reject the retreat before the swept body crosses its doorway; this
+		# affects AI intent only, never the player's or projectile's collisions.
+		for step in range(1, 4):
+			var at := global_position - retreat_origin + forward * RETREAT_LOOKAHEAD * float(step) / 3.0
+			for corner in 8:
+				var angle := TAU * float(corner) / 8.0
+				var point := Vector2(at.x, at.z) + Vector2(cos(angle), sin(angle)) * radius
+				if not Geometry2D.is_point_in_polygon(point, retreat_footprint):
+					return false
+	return super._can_retreat(direction)
 
 
 func _material(color: Color) -> StandardMaterial3D:

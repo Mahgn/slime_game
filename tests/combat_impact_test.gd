@@ -6,7 +6,7 @@ extends SceneTree
 const PLAYER_SCENE := preload("res://scenes/player/slime_player.tscn")
 const ENEMY_SCENE := preload("res://scenes/enemies/spitter.tscn")
 const INPUT_SETUP := preload("res://scripts/input_setup.gd")
-const OUTPUT := "res://output/combat_juice_2026_10_14/"
+const OUTPUT := "res://output/current_validation/combat_impact/"
 var checks: Array[Dictionary] = []
 var failures: Array[String] = []
 var level: SlimeKeepersWorld
@@ -242,7 +242,7 @@ func _test_dungeon_pipeline() -> void:
 	_check(enemy.global_transform.is_equal_approx(physical_root), "creature hit reaction leaves frozen physical root and collider transform unchanged")
 	await _wait_wall(0.8)
 	var membrane: Node3D = level.get("membrane")
-	level._reset_position(Vector3(-1.8, 0.0, -18.0))
+	level._reset_position(membrane.to_global(Vector3(-3.8, 0.0, 0.0)))
 	await _frames(8)
 	before = _count(feedback)
 	_check(bool(membrane.get("intact")), "real organic barrier starts intact")

@@ -1,6 +1,6 @@
 extends SceneTree
 
-const OUTPUT := "res://output/play_entry/images/"
+const OUTPUT := "res://output/current_validation/menu/images/"
 var capture_phase := "startup"
 
 
@@ -22,7 +22,7 @@ func _run() -> void:
 	watchdog.start()
 	root.grab_focus()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUTPUT))
-	SlimeGameSettings.current().load_settings("res://output/play_entry/menu_test_settings.cfg")
+	SlimeGameSettings.current().load_settings("res://output/current_validation/menu/menu_test_settings.cfg")
 	var menu := preload("res://scenes/launch.tscn").instantiate() as Control
 	root.add_child(menu)
 	current_scene = menu

@@ -14,7 +14,6 @@ const WORLD_SPITTER = preload("res://scripts/keepers/keepers_world_spitter.gd")
 const WORLD_ENEMY = preload("res://scripts/keepers/keepers_world_enemy.gd")
 const WORLD_GUARDIAN = preload("res://scripts/keepers/keepers_world_guardian.gd")
 const WORLD_NAVIGATION = preload("res://scripts/keepers/keepers_world_navigation.gd")
-const RUN_SCENE := "res://scenes/keepers/keepers_world.tscn"
 const CAMERA_SIZE := 16.0
 
 @export var layout_script: Script = LAYOUT
@@ -85,7 +84,6 @@ func _ready() -> void:
 	for id: String in rooms:
 		if rooms[id].get("reward", "") == "shell":
 			_add_source(id, &"elastic_shell", rooms[id].get("reward_position", rooms[id].center))
-	player.presentation.room_cutaway = geometry.cutaway
 	_reset_position(rooms.entry.spawn)
 	_visit_room("entry")
 	_update_interaction()
@@ -389,7 +387,6 @@ func _retry_room_deferred() -> void:
 			source.visible = true
 			source.add_to_group(&"absorb_sources")
 			source.set_process(true)
-	player.presentation.room_cutaway = geometry.cutaway
 	finished = false
 	victory = false
 	_pause_panel.hide()
