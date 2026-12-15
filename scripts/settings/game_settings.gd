@@ -15,6 +15,7 @@ var mouse_sensitivity_scale := 1.0
 var invert_y := false
 var camera_shake := 0.0
 var fullscreen := false
+var show_hints := true
 
 var _settings_path := FILE_PATH
 var _ambient_player: AudioStreamPlayer
@@ -89,6 +90,7 @@ func load_settings(path: String = FILE_PATH) -> Error:
 		invert_y = _read_bool(config, "controls", "invert_y", invert_y)
 		camera_shake = _read_number(config, "controls", "camera_shake", camera_shake, 0.0, 1.0)
 		fullscreen = _read_bool(config, "display", "fullscreen", fullscreen)
+		show_hints = _read_bool(config, "interface", "show_hints", show_hints)
 	_apply_audio()
 	_apply_window()
 	changed.emit()
@@ -107,6 +109,8 @@ func save_settings() -> Error:
 	config.set_value("controls", "invert_y", invert_y)
 	config.set_value("controls", "camera_shake", camera_shake)
 	config.set_value("display", "fullscreen", fullscreen)
+	if not show_hints:
+		config.set_value("interface", "show_hints", false)
 	var result := config.save(_settings_path)
 	_dirty = result != OK
 	return result
@@ -154,6 +158,13 @@ func set_fullscreen(value: bool) -> void:
 func _start_ambience() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	# The packaged sky chapter and its direct scene launches have their own
+	# soundscape. Don't start a cavern player that unpausing can wake up.
+	if str(ProjectSettings.get_setting("application/run/main_scene", "")).begins_with("res://scenes/return/"):
+		return
+	for arg in OS.get_cmdline_args():
+		if arg.begins_with("res://scenes/return/") and arg.ends_with(".tscn"):
+			return
 	_ambient_player = AudioStreamPlayer.new()
 	_ambient_player.name = "CavernAmbience"
 	_ambient_player.bus = AMBIENCE_BUS
@@ -173,6 +184,7 @@ func _set_defaults() -> void:
 	invert_y = false
 	camera_shake = 0.0
 	fullscreen = false
+	show_hints = true
 
 
 func _read_number(config: ConfigFile, section: String, key: String, fallback: float, minimum: float, maximum: float) -> float:

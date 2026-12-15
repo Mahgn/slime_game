@@ -11,6 +11,7 @@ const ATMOSPHERE := preload("res://scripts/dungeon/dungeon_atmosphere.gd")
 const GRAPHIC_FLOOR := preload("res://shaders/keepers/dungeon_graphic_floor.gdshader")
 const GRAPHIC_MASONRY := preload("res://shaders/keepers/dungeon_graphic_masonry.gdshader")
 const GRAPHIC_GHOST := preload("res://shaders/keepers/dungeon_graphic_masonry_ghost.gdshader")
+const MYSTERY_PROP := preload("res://shaders/keepers/dungeon_mystery_prop.gdshader")
 var corridor_nodes: Array[Node3D] = []
 var portal_sections: Array[Dictionary] = []
 const FLOOR_DEPTH := 0.65
@@ -120,6 +121,9 @@ func _build_authored_room(id: String, room: Dictionary) -> void:
 	_art_kit.name = "RoomEquipment"
 	add_child(_art_kit)
 	_art_kit.prepare()
+	if id=="barracks":
+		_art_kit._wood.shader = MYSTERY_PROP
+		_art_kit.burlap.shader = MYSTERY_PROP
 	_dress_room()
 	_art_kit.finish()
 	_room_lights()
@@ -384,11 +388,11 @@ func _dress_room() -> void:
 func _trough(at: Vector3, width: float) -> void:
 	_box("FeedingTroughBase",at+Vector3.UP*0.14,Vector3(width,0.28,1.1),Color("605f43"),_masonry,true,0.08)
 	for z: float in [-0.46,0.46]:
-		_box("FeedingTroughLip",at+Vector3(0,0.47,z),Vector3(width,0.38,0.17),Color("8b8560"),_masonry,true,0.055)
+		_box("FeedingTroughLip",at+Vector3(0,0.47,z),Vector3(width,0.38,0.17),Color("69716b"),_masonry,true,0.055)
 	for x: float in [-width*0.5,width*0.5]:
-		_box("TroughEnd",at+Vector3(x,0.47,0),Vector3(0.18,0.38,1.1),Color("8b8560"),_masonry,true,0.055)
+		_box("TroughEnd",at+Vector3(x,0.47,0),Vector3(0.18,0.38,1.1),Color("69716b"),_masonry,true,0.055)
 	for i: int in 7:
-		_cylinder("FeedPile",at+Vector3(-width*0.37+i*width*0.12,0.36,sin(i*2.0)*0.17),0.17,0.23,0.18,Color("92935c"),_stone,false,8)
+		_cylinder("FeedPile",at+Vector3(-width*0.37+i*width*0.12,0.36,sin(i*2.0)*0.17),0.17,0.23,0.18,Color("636b59"),_stone,false,8)
 
 func _garden_bed(at: Vector3, size: Vector2) -> void:
 	_box("GardenBed",at+Vector3.UP*0.22,Vector3(size.x,0.44,size.y),Color("697157"),_masonry,true,0.07)
@@ -423,6 +427,6 @@ func _room_lights() -> void:
 		_cylinder("WallLampBowl",at,0.22,0.14,0.20,COPPER,_metal,false,8)
 		_cylinder("WallLampFlame",at+Vector3.UP*0.18,0.085,0.15,0.34,Color("ffd174"),_flame,false,8)
 		var inward := Vector3(0.65,0.25,0) if side<0 else Vector3(0,0.25,0.65)
-		_light(at+inward,Color("fff0d6") if _world_id=="barracks" else Color("ffba5c"),1.9 if _world_id=="barracks" else 1.68,7.5,true)
-	_light(Vector3(0,3.8,0),Color("b2c9df") if _world_id=="barracks" else Color("d1a260"),0.5 if _world_id=="barracks" else 0.455,maxf(half.x,half.y)*1.65,false)
+		_light(at+inward,Color("e2c08e") if _world_id=="barracks" else Color("ffba5c"),0.65 if _world_id=="barracks" else 1.68,6.0 if _world_id=="barracks" else 7.5,true)
+	_light(Vector3(0,3.8,0),Color("809eaf") if _world_id=="barracks" else Color("d1a260"),0.42 if _world_id=="barracks" else 0.455,maxf(half.x,half.y)*1.65,false)
 	if _world_id == "cistern": _light(Vector3(0,0.4,0),Color("7bada4"),0.385,4.0,false)
