@@ -1,5 +1,6 @@
 extends SceneTree
-## Run with --fixed-fps 30 --disable-vsync --windowed --resolution 1920x1080.
+## Run with --disable-vsync --windowed --resolution 1920x1080.
+## Use --fixed-fps 60 for one physics tick per draw or 30 for a two-tick stress run.
 ## Compare the same file against both packs. Screenshots are outside the sample.
 const WARM := 48
 const FRAMES := 180
@@ -28,9 +29,11 @@ func _end_frame() -> void:
 	start = 0
 
 func run() -> void:
-	AudioServer.set_bus_mute(0, true)
 	seed(34567)
-	preload("res://scripts/return/menu.gd").prepare_profile()
+	var profile = preload("res://scripts/return/menu.gd").prepare_profile()
+	profile.limit_frames = false
+	profile.changed.emit()
+	AudioServer.set_bus_mute(0, true)
 	root.mode = Window.MODE_WINDOWED
 	await process_frame
 	root.unresizable = true

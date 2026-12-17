@@ -105,6 +105,7 @@ func _lay_reef() -> void:
 	await _pace()
 	_reef(Vector3(-32.46,0,-72.23),0.67)
 	for at: Vector3 in [Vector3(-25,0,-17), Vector3(-25,0,-6), Vector3(-25,0,-57), Vector3(-25,0,-70)]:
+		await _pace()
 		_bellflowers(at)
 	# Wet channels break through the coral and split into narrow falls.
 	const FOAM := Color("91ffed")

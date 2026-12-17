@@ -18,6 +18,17 @@ func _test() -> void:
 	await _finish()
 
 
+func _revisit_bridge() -> void:
+	var link = game.route.bridges[0]
+	var stone = link._courses[0]
+	check(link.ready_to_cross and link._floor.collision_layer==1,"distant bridge keeps its deck")
+	check(stone.sky_source!=null and not stone.is_processing() and stone.garden.distant_bridge,
+			"distant bridge rests its stone and grass updates")
+	await _place(game.HOME+Vector3.UP*0.04)
+	check(stone.is_processing() and not stone.garden.distant_bridge and absf(stone.clock-stone.sky_source.clock)<0.05,
+			"return restores the bridge wind at the current sky time")
+
+
 func _place(at: Vector3) -> void:
 	game.player.position = at
 	game.player.velocity = Vector3.ZERO
@@ -44,6 +55,11 @@ func _reach_grove() -> void:
 	await move_to("up",grove.position.z+2.1)
 	if await tune_bell(0,"center"):
 		check(grove.lilies.size()==4 and grove.guards.size()==2,"central bell unlocks both branches")
+		for guard in grove.guards:
+			check(guard in game.bugs and guard.body.is_visible_in_tree() and guard.body.can_process(),
+					"bell activates a visible guard")
+		for lily in grove.lilies:
+			check(lily.is_visible_in_tree() and lily.can_process(),"bell reveals a lily")
 
 
 func _solid(first: int) -> bool:
@@ -153,6 +169,7 @@ func _last_bridge() -> void:
 	if not check(game.heart!=null and game.sanctuary and game.route.bridges[6].ready_to_cross
 			and not game.won,"the reunited family opens the final bridge"):
 		return
+	await _revisit_bridge()
 	await _place(game.heart.position+game.heart.ENTRY)
 	await _place(game.home+Vector3.UP*0.04)
 	check(game.route.landed==7 and game.checkpoint.is_equal_approx(game.heart.position+game.heart.ENTRY)
@@ -169,6 +186,13 @@ func _last_bridge() -> void:
 			"hero at the final arch must wait for the family")
 	await frames(190)
 	check(game.awaiting_reunion() and not game.won,"leaving with missing seeds needs an explicit choice")
+	var story = game.route.journey
+	await _place(game.route.ECHO+Vector3(0,0.04,-79.75))
+	await frames(100)
+	check(story.sky.is_visible_in_tree() and story._petals.get_shader_parameter("healed")==1.0
+			and not story.bolt.visible and story._send<0.0,"healed flower stays bright when returning for seeds")
+	await _place(game.home+Vector3.UP*0.04)
+	check(game.awaiting_reunion() and not game.won,"returning to the arch keeps the choice open")
 	Input.action_press("garden_absorb")
 	await frames(3)
 	Input.action_release("garden_absorb")

@@ -6,6 +6,7 @@ const CHITIN := preload("res://shaders/return/chitin.gdshader")
 const Bloom := preload("res://scripts/return/bloom.gd")
 
 var terrace := false
+var offstage := false
 var _mask: ShaderMaterial
 var _sac: Node3D
 var _vial: Node3D
@@ -25,6 +26,9 @@ var _focus := 0.0
 var _fall := 0.0
 var hold := 0.0
 var browse := 0.0
+var on_bank := false
+var pouncing := false
+var exposed := 0.0
 
 
 # Sweep a tapering section around a bent centreline. All paths lie in or
@@ -284,9 +288,11 @@ func pose(delta: float, facing: Vector3, charge: float, casting: float, hurt: fl
 	if delta > 0.0 and facing.length_squared() > 0.001:
 		var aim := atan2(facing.x, facing.z)
 		_turn = aim if locked or casting >= 0.99 else lerp_angle(_turn, aim, 1.0 - exp(-delta * 16.0))
-	_body.rotation.y = _turn
 	_gait(delta, travel, previous_turn)
 	_focus = move_toward(_focus, 1.0 if locked else 0.0, 15.0 * delta)
+	if offstage and delta > 0.0:
+		return
+	_body.rotation.y = _turn
 	var pulse := sin(_time*3.1) * (1.0 - _focus)
 	var tremor := sin(_time*41.0) * charge*charge * (1.0 - _focus)
 	var brace := smoothstep(0.0, 0.69, charge)
@@ -310,13 +316,23 @@ func pose(delta: float, facing: Vector3, charge: float, casting: float, hurt: fl
 	_sac.rotation.x += 0.25 * flinch
 	_sac.scale = Vector3.ONE * (1.0 + 0.021*pulse + 0.116*charge + 0.014*tremor)
 	_vial.scale = Vector3.ONE * (1.0 + 0.19*charge)
+	if on_bank:
+		# Hunker down to ram. A raised green sac belongs only to an
+		# opening in the armour, including the short skid after a miss.
+		var crouch := brace if pouncing else 0.0
+		_face.position.y -= 0.11*crouch + 0.12*exposed
+		_face.rotation.x += 0.55*crouch + 0.33*exposed
+		_sac.position.y -= 0.09*crouch + 0.064*exposed
+		_sac.rotation.x -= 0.35*crouch
+		_vial.position.y = 0.058 + exposed*(0.23 + 0.036*sin(_time*9.0))
+		_vial.scale = Vector3.ONE * (0.82 + 0.38*exposed)
 	_mouth.scale = Vector3.ONE * (0.026 + charge*0.206 + 0.014*tremor + 0.022*_focus*charge)
 	_mouth.scale.z *= 1.0 + 0.22*_focus
 	_mouth.position.z = 0.296 + 0.073*charge + 0.057*_focus
-	_mouth.visible = charge > 0.01
+	_mouth.visible = charge > 0.01 and not pouncing
 	# The beetle has stopped tracking. Draw the last drops back along the
 	# committed shot, then let the actual projectile take over at release.
-	if locked and charge > 0.0:
+	if locked and _mouth.visible:
 		var mouth := _body.transform * (_face.transform * _mouth.position)
 		if not _inhale:
 			var fx := Bloom.new()
@@ -332,14 +348,14 @@ func pose(delta: float, facing: Vector3, charge: float, casting: float, hurt: fl
 	_mask.set_shader_parameter("alert", charge)
 	_spit.set_shader_parameter("flare", charge * (1.0 + 0.54*_focus))
 	_spit.set_shader_parameter("pulse", _time*8.0)
-	_acid.set_shader_parameter("flare", charge)
+	_acid.set_shader_parameter("flare", exposed if on_bank else charge)
 	_acid.set_shader_parameter("pulse", _time*5.0)
-	var spread := smoothstep(0.08, 0.9, charge) + casting
+	var spread := 1.48*exposed if on_bank else smoothstep(0.08, 0.9, charge) + casting
 	for i in 2:
 		var s := float(i*2 - 1)
 		# As the abdomen tips up, slide the hinge back along it. Otherwise
 		# the leading edge sweeps through the face and the antenna roots.
-		_covers[i].position = Vector3(s*(0.017 + 0.066*brace), 0.214, 0.133 - 0.226*brace - 0.108*flinch)
+		_covers[i].position = Vector3(s*(0.017 + 0.066*brace + 0.082*exposed), 0.214, 0.133 - 0.226*brace - 0.108*flinch)
 		_covers[i].rotation.x = -0.164*brace
 		_covers[i].rotation.y = -s * (0.036 + 0.52*spread + tremor*0.046 + 0.29*flinch)
 		_covers[i].rotation.z = s * (0.025*pulse + 0.36*spread)
@@ -361,6 +377,8 @@ func _draw_inhale(fx: Bloom.Brush) -> void:
 	var flash := sin(PI * smoothstep(0.0, 0.62, t))
 	var front := view * 0.29
 	fx.disc(front, 0.56 + 0.29*flash, Color(coral, 0.39 + 0.27*flash), true, 18)
+	if on_bank:
+		fx.bead(front+view*0.015, 0.12+0.046*t, Bloom.ACID, forward, 1.08)
 	if flash > 0.01:
 		fx.glint(front, 0.37 * flash, Bloom.PEARL)
 	for i in 4:
@@ -373,6 +391,11 @@ func _draw_inhale(fx: Bloom.Brush) -> void:
 			fx.drop(point, (0.055 - 0.005*i)*fade, Color(coral, fade), offset * 0.37*fade)
 
 
+func offer_sap(at: Vector3,size: float,stretch: float) -> void:
+	# The thorax flattens under this joint. Keep the exposed sac round
+	# as it comes free, then squash it into the slime at the end of a pull.
+	_vial.global_transform = Transform3D(Basis().scaled(Vector3(1.0,stretch,1.0)*size),at)
+
 func collapse(delta: float, sip: float) -> void:
 	if _inhale:
 		_inhale.visible = false
@@ -382,6 +405,8 @@ func collapse(delta: float, sip: float) -> void:
 	var before := _fall
 	_fall = minf(1.0, _fall + delta * 3.75)
 	_advance(delta, 0.0, 1.0 - _fall)
+	if offstage and before >= 1.0:
+		return
 	var blend := (_fall - before) / maxf(0.0001, 1.0 - before)
 	_body.scale = Vector3.ONE.lerp(Vector3(0.82, 0.49, 0.82), _fall) * (1.0 - 0.45*sip)
 	_sac.rotation.x = lerpf(_sac.rotation.x, 0.03, blend)

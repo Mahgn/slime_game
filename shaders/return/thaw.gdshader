@@ -7,6 +7,7 @@ uniform float energy = 0.0;
 uniform float roughness = 1.0;
 uniform float specular = 0.5;
 uniform bool bud = false;
+uniform bool bile = false;
 uniform float wind = 0.0;
 uniform float elapsed = 0.0;
 uniform vec3 impact;
@@ -44,10 +45,13 @@ void fragment() {
 		glow = mix(vec3(1.0, 0.32, 0.055), vec3(1.0, 0.94, 0.45), pulse);
 	}
 
-	float width = mix(0.068, 0.159, pores);
+	float width = mix(0.068, 0.159, pores) * (bile ? 1.85 : 1.0);
 	float heat = 1.0 - smoothstep(0.018, 1.58 * width, rim);
 	float lime = 1.0 - smoothstep(0.0, width, rim);
 	vec3 edge = mix(vec3(0.98, 0.55, 0.12), vec3(0.76, 1.0, 0.24), lime);
+	if (bile) {
+		edge = mix(vec3(0.13, 0.59, 0.04), vec3(0.67, 1.0, 0.085), lime);
+	}
 	edge += vec3(0.21, 0.10, 0.37) * lime * lime;
 	ALBEDO = pigment.rgb * (1.0 - heat);
 	ROUGHNESS = roughness;

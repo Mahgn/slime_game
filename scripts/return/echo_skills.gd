@@ -179,6 +179,8 @@ func _erupt() -> void:
 		game._sound("combo" if consumed else ("split" if killed else "carapace"))
 	elif not on_heart:
 		game._sound("stone")
+	if game.chase:
+		game.chase.thorn_fruit(game,origin,direction,5.0)
 	if game.route:
 		for zone in game.route.zones:
 			if absf(origin.z-zone.position.z+37)<48:
@@ -241,9 +243,38 @@ func _rush(bug: Bug,dt: float) -> void:
 			bug.delay = 0.96
 		bug.brace = 0
 		if contact and game.invulnerable<=0 and game._ray(bug.body.position+game.OFFSET,game.player.position+game.OFFSET,1).is_empty():
+			var previous := spent
 			game.take_hit(bug.dir)
+			if game.chase and spent>previous:
+				_rebound(bug)
 		else:
 			game._sound("skid",0,bug.body.position)
+
+func disrupt(bug: Bug,seconds: float) -> void:
+	if bug.life<=0:
+		return
+	if bug.kind and bug.wind>0:
+		fx.cancel_warning(bug.body.position)
+	bug.stop_windup()
+	bug.cancel_pounce()
+	bug.brace = 0.0
+	bug.fork_dir = Vector3.ZERO
+	bug.dodge_side = 0.0
+	bug.stagger = seconds
+	bug.delay = maxf(bug.delay,seconds+0.34)
+
+func _rebound(shell: Bug) -> void:
+	# The shell always takes the impact. Line up the charge to catch its partner too.
+	var at: Vector3 = game.player.position
+	var dir := -shell.dir
+	const SPAN := 9.6
+	fx.rebound(at,dir,SPAN)
+	for bug: Bug in game.bugs:
+		if bug.life<=0 or (bug!=shell and (at.distance_squared_to(bug.body.position)>100.0 or not reaches(at,dir,bug.body.position,SPAN))):
+			continue
+		game._damage(bug,1,false,at,false)
+		disrupt(bug,1.35)
+		game.fx.burst(bug.body.position+game.OFFSET,AMBER,0.7)
 
 # A paired bloom remembers one grounded dodge. Cover that side next time,
 # but only on a wide patch where the opposite step stays on solid ground.
@@ -263,9 +294,19 @@ func _fork(bug: Bug,flat: Vector3) -> Vector3:
 	return tip.normalized()
 
 
+func _thorn_lane(at: Vector3,dir: Vector3,span: float,warning: bool) -> int:
+	if not game.chase:
+		return -1
+	if game.route:
+		for zone in game.route.zones:
+			if absf(at.z-zone.position.z+37)<48:
+				zone.thorn_lane(at-zone.position,dir,span,warning)
+	return game.chase.thorn_fruit(game,at,dir,span,warning)
+
 func _thorns_hit(bug: Bug,flat: Vector3) -> bool:
 	var at := bug.body.position
 	var p: Vector3 = game.player.position
+	var fork := bug.fork_dir
 	fx.line(at,bug.dir,true,false,bug.span)
 	var hit := reaches(at,bug.dir,p,bug.span)
 	bug.dodge_side = 0.0
@@ -277,6 +318,9 @@ func _thorns_hit(bug: Bug,flat: Vector3) -> bool:
 		var side := flat.dot(Vector3.UP.cross(bug.dir))
 		if absf(side)>0.9 and flat.dot(bug.dir)>0:
 			bug.dodge_side = signf(side)
+	_thorn_lane(at,bug.dir,bug.span,false)
+	if not fork.is_zero_approx():
+		_thorn_lane(at,fork,bug.span,false)
 	return hit
 
 
@@ -322,6 +366,11 @@ func _prepare(bug: Bug,dist: float) -> bool:
 			bug.dir = flat.normalized()
 			fx.line(at,bug.fork_dir,true,true,bug.span)
 		fx.line(at,bug.dir,true,true,bug.span)
+		bug.thorn_pod = _thorn_lane(at,bug.dir,bug.span,true)
+		if not bug.fork_dir.is_zero_approx():
+			var other := _thorn_lane(at,bug.fork_dir,bug.span,true)
+			if bug.thorn_pod<0:
+				bug.thorn_pod = other
 	elif _intercept(bug,dist):
 		fx.lane(at,bug.dir,bug.runup)
 	elif dist<=4.2:
@@ -342,6 +391,11 @@ func think(bug: Bug,dt: float,visible: bool) -> void:
 	var dist := flat.length()
 	var bloom := bug.kind==1
 	bug.delay = maxf(0,bug.delay-dt)
+	if bug.stagger>0:
+		bug.stagger = maxf(0,bug.stagger-dt)
+		bug.brace = 0.0
+		bug.model.pose(dt,bug.dir,0.0,bug.cast,bug.hurt,Vector3.ZERO,false)
+		return
 	if bug.engaged and not visible and bug.rush<=0 and bug.wind<=0 and bug.alert<=0:
 		bug.disengage()
 	bug.engaged = visible or bug.wind>0 or bug.rush>0 or (bug.engaged and bug.alert>0)
@@ -349,6 +403,8 @@ func think(bug: Bug,dt: float,visible: bool) -> void:
 		_rush(bug,dt)
 	elif bug.wind>0:
 		bug.wind += dt
+		if bug.thorn_pod>=0:
+			game.chase.pods[bug.thorn_pod].warn(bug.dir,0.45+bug.wind)
 		if bug.wind>=0.65:
 			bug.fired()
 			if bug.runup>0:
@@ -408,9 +464,10 @@ func think(bug: Bug,dt: float,visible: bool) -> void:
 		pose = 1.0
 	bug.model.pose(dt,bug.dir,pose,bug.cast,bug.hurt,bug.body.position-at,bug.wind>0 or bug.rush>0)
 
-func clear() -> void:
+func clear(keep_cooldowns := false) -> void:
 	winding = 0
 	guard = 0
-	cooldowns.fill(0.0)
+	if not keep_cooldowns:
+		cooldowns.fill(0.0)
 	if fx:
 		fx.clear()

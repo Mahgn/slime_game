@@ -95,9 +95,6 @@ func _run() -> void:
 		_check(garden._brushed.is_empty(), "recovered clumps leave the active set")
 		instant.free()
 		staged.free()
-	game._stop_effects()
-	game.queue_free()
-	for i in 8:
-		await process_frame
+	await preload("res://tests/return_teardown.gd").dispose(game)
 	print("FAILED CHECKS ", failures)
 	quit(1 if failures else 0)

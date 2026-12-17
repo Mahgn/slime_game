@@ -80,6 +80,9 @@ var _edge: Color
 var _breeze := ShaderMaterial.new()
 var _glow := ShaderMaterial.new()
 var _elapsed := 0.0
+# Settled bridge sections have no trees or falling leaves. Keep their clock
+# running without sampling distant tufts or touching the render server.
+var distant_bridge := false
 var leaves := preload("res://scripts/return/leaf_litter.gd").new()
 var _focus := Vector3.ZERO
 var _footprints: GrassContacts
@@ -147,6 +150,8 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree() or not _breeze.shader:
 		return
 	_elapsed += delta
+	if distant_bridge:
+		return
 	_breeze.set_shader_parameter("wind_clock", _elapsed)
 	_glow.set_shader_parameter("wind_clock", _elapsed)
 	if _pressure and _footprints:

@@ -15,6 +15,10 @@ const JADE := Color("8cfff3")
 const WEST := Vector3(-26,0,-52)
 const EAST := Vector3(26,0,-52)
 const HUB := Vector3(0,0,-52)
+const STORM_PLATE := Vector3(-24,0,-28)
+# The bloom acquires the slime at 6.6 m. Both roots must be between
+# it and a player coming straight off the bridge at z = -26.
+const TRAP_PAIR := [Vector3(21.98,0,-26.58),Vector3(23.90,0,-28.50)]
 const CUPS := [WEST+Vector3(-2,0,2), WEST+Vector3(2,0,-2), EAST+Vector3(6,0,0), HUB]
 const PAIRS := [
 	[EAST+Vector3(-2,0,2.4),EAST+Vector3(1,0,2.4)],
@@ -34,6 +38,11 @@ var circuit := [false,false]
 var spires: Twins
 var circles: Array[Node3D] = []
 var _seals: Array[ShaderMaterial] = []
+var trap_buds: Array[Bud] = []
+var plate_timer := 0.0
+var plate_spent := false
+var _plate_wheel: Node3D
+var _plate_seal: ShaderMaterial
 var focus := -1
 var _warning_voice: AudioStreamPlayer
 var timer := 0.0
@@ -141,7 +150,7 @@ func design() -> void:
 	await _pace()
 	_meadow(Vector2(4.8,-29.4),Vector2(2.5,-28.3),LILAC)
 	_meadow(Vector2(-30.8,-23.9),Vector2(-28.5,-27.1),GOLD)
-	_meadow(Vector2(-22.3,-30.3),Vector2(-23.1,-28.4),JADE)
+	_meadow(Vector2(-22.3,-30.3),Vector2(-21.7,-28.5) if game.hunt else Vector2(-23.1,-28.4),JADE)
 	_meadow(Vector2(23.3,-20.4),Vector2(25.2,-23.4),LILAC)
 	await _pace()
 	_meadow(Vector2(32.4,-29.1),Vector2(28.8,-28.2),LILAC)
@@ -173,6 +182,18 @@ func design() -> void:
 		await _pace()
 		_socket(point)
 	Bud.inlay(self,CUPS[0],CUPS[1],GOLD,1.42)
+	# The patrols have their own one-shot devices, outside the tower circuits.
+	if game.hunt:
+		await _pace()
+		_socket(STORM_PLATE,true)
+		for point: Vector3 in TRAP_PAIR:
+			await _pace()
+			var bud := Bud.new()
+			bud.position = point
+			add_child(bud)
+			bud.build(self,null)
+			trap_buds.append(bud)
+		Bud.inlay(self,TRAP_PAIR[0],TRAP_PAIR[1],LILAC)
 	bolt = Bolt.new()
 	add_child(bolt)
 	await _underbank()
@@ -185,8 +206,9 @@ func _underbank() -> void:
 	const Y := Lift.LOW.y
 	var rim := Shore.bank(CENTER,HALF,"ne",Vector4i(0,4,6,1),"",global_position)
 	_solid(rim,Y)
-	_bed(rim,CENTER,Y,true)
+	var bed := _prepare_bed(rim,CENTER,Y,true)
 	await _paving(rim,CENTER,HALF,Color("60b6a4"),Y)
+	bed.call()
 	for i in rim.size():
 		await _pace()
 		_cliff(rim[i-1],rim[i],CENTER,PackedVector2Array(),Y)
@@ -309,7 +331,7 @@ func _spire(base: Vector3,height: float,hue: Color) -> void:
 	spires.lantern(self,crown,hue)
 
 
-func _socket(point: Vector3) -> void:
+func _socket(point: Vector3,combat := false) -> void:
 	# Flush slate, chipped into the surrounding flags. Leave the lightning
 	# ripple above the luminous seams and the walking surface unchanged.
 	var center := point+UP*0.022
@@ -329,8 +351,8 @@ func _socket(point: Vector3) -> void:
 		_quad(foot+left*outer,point+left*(outer+0.14),point+right*(outer+0.14),foot+right*outer,tint.darkened(0.13))
 	var seal := ShaderMaterial.new()
 	seal.shader = preload("res://shaders/return/carved_shell.gdshader")
-	seal.set_shader_parameter("live",_live(circles.size()))
-	_seals.append(seal)
+	var live := combat or _live(circles.size())
+	seal.set_shader_parameter("live",live)
 	var glow_plane := PlaneMesh.new()
 	glow_plane.size = Vector2.ONE*3.8
 	glow_plane.material = seal
@@ -342,8 +364,13 @@ func _socket(point: Vector3) -> void:
 	var wheel := Node3D.new()
 	add_child(wheel)
 	wheel.position = point+UP*0.085
-	wheel.visible = _live(circles.size())
-	circles.append(wheel)
+	wheel.visible = live
+	if combat:
+		_plate_wheel = wheel
+		_plate_seal = seal
+	else:
+		circles.append(wheel)
+		_seals.append(seal)
 	for i in 4:
 		var angle := TAU*i/4
 		var axis := Vector3.RIGHT.rotated(UP,angle)
@@ -367,23 +394,112 @@ func _strike(index: int) -> void:
 func _live(index: int) -> bool:
 	return not charged[index] and (index!=3 or (circuit[0] and circuit[1]))
 
+func _pose_socket(wheel: Node3D,seal: ShaderMaterial,dt: float,live: bool,caught: bool,progress: float) -> void:
+	wheel.rotation.y += dt*(4.8 if progress>0 else 0.66)
+	wheel.scale = Vector3.ONE*maxf(0.03,1.0-progress)
+	wheel.visible = live
+	seal.set_shader_parameter("live",live)
+	seal.set_shader_parameter("caught",caught)
+	seal.set_shader_parameter("warning",progress)
+	seal.set_shader_parameter("phase",game.time)
+
+func _patrol_alive(first: int) -> bool:
+	return patrol[first].life>0 or patrol[first+1].life>0
+
+func _interrupt(bug: Bug,origin: Vector3,hue: Color,amount: int,seconds: float) -> void:
+	if bug.life<=0:
+		return
+	game._damage(bug,amount,false,origin,false)
+	if bug.life>0:
+		game.skills.disrupt(bug,seconds)
+	game.fx.burst(bug.body.position+game.OFFSET,hue,1.04)
+
+func _storm(dt: float,p: Vector3) -> void:
+	var alive := _patrol_alive(0)
+	if not alive and plate_timer>0:
+		game._cancel_sound(_warning_voice)
+		_warning_voice = null
+		bolt.clear()
+		plate_timer = 0.0
+	# Unlike the sockets beyond this patrol, the stone holds its charge if
+	# the player steps away. The shell can conduct it to the whole patrol.
+	var inside := p.slide(UP).distance_squared_to(STORM_PLATE)<1.38*1.38
+	if alive and not plate_spent and (plate_timer>0 or (inside and game.player.is_on_floor())):
+		if plate_timer==0:
+			_warning_voice = game._sound("storm_warn",-2)
+			if not game.skills.guard:
+				game.skills.fx.shell_echo(position+STORM_PLATE)
+		plate_timer += dt
+		bolt.charge(STORM_PLATE,STORM_PLATE-UP*0.56,plate_timer)
+		if plate_timer>=1.0:
+			plate_timer = 0.0
+			plate_spent = true
+			_warning_voice = null
+			var caught: bool = inside and game.skills.block(Vector3.BACK,-5)
+			bolt.strike(caught)
+			if not caught:
+				game._sound("thunder",-2)
+			var origin := position+STORM_PLATE
+			for i in 2:
+				var bug := patrol[i]
+				var delta := (bug.body.position-origin).slide(UP)
+				if bug.life<=0 or (not caught and delta.length_squared()>3.5*3.5):
+					continue
+				if caught and delta.length_squared()>0.25:
+					game.skills.fx.rebound(origin,delta.normalized(),delta.length())
+				_interrupt(bug,origin,GOLD,2 if caught else 1,2.0 if caught else 1.6)
+			if inside and not caught and game.invulnerable<=0:
+				game.take_hit(Vector3.BACK)
+	_pose_socket(_plate_wheel,_plate_seal,dt,alive and not plate_spent,plate_spent,plate_timer)
+
+func thorn_lane(at: Vector3,dir: Vector3,span: float,warning: bool) -> void:
+	if not game.hunt or trap_buds[0].rooted or not _patrol_alive(2):
+		return
+	# Never accumulate partial hits from separate lines, even in a fork.
+	for bud in trap_buds:
+		if not game.skills.reaches(position+at,dir,bud.global_position,span):
+			return
+	for bud in trap_buds:
+		bud.pulse()
+		if not warning:
+			bud.rooted = true
+			game.fx.burst(bud.global_position+UP*0.66,JADE,0.84)
+	if not warning:
+		game._sound("combo",-3)
+		for i in range(2,4):
+			_interrupt(patrol[i],trap_buds[i-2].global_position,JADE,1,1.8)
+
 func retry() -> void:
 	game._cancel_sound(_warning_voice)
 	_warning_voice = null
 	focus = -1
 	timer = 0
 	bolt.clear()
+	plate_timer = 0.0
+	# Falling cancels a warning, but only a defeat restores surviving enemies.
+	if game.hunt and game.health<=0:
+		if _patrol_alive(0):
+			plate_spent = false
+		if _patrol_alive(2):
+			for bud in trap_buds:
+				bud.rooted = false
+				bud._growth = 0.0
+				bud._flash = 0.0
+				bud.pose(game.time,1.0)
 
 func tick(dt: float,p: Vector3) -> void:
 	if _bloom_time<1.38:
 		_bloom(dt,p)
 	for i in 2:
-		if patrol[2*i].life==0 and patrol[2*i+1].life==0:
+		if not _patrol_alive(2*i):
 			ridge[i].activate()
 	spires.advance(dt,game.time,p,circuit)
 	for i in PAIRS.size():
 		Bud.resonate(game,dt,rows.slice(2*i,2*i+2),i!=3 or charged[3])
 	bolt.advance(dt)
+	if game.hunt:
+		_storm(dt,p)
+		Bud.resonate(game,dt,trap_buds,_patrol_alive(2))
 	var near := -1
 	for i in CUPS.size():
 		if _live(i) and p.distance_to(CUPS[i])<1.38 and game.player.is_on_floor():
@@ -408,14 +524,7 @@ func tick(dt: float,p: Vector3) -> void:
 			_strike(index)
 	for i in CUPS.size():
 		var progress := timer if focus==i else 0.0
-		var wheel := circles[i]
-		wheel.rotation.y += dt*(4.8 if focus==i else 0.66)
-		wheel.scale = Vector3.ONE*maxf(0.03,1.0-progress)
-		wheel.visible = _live(i)
-		_seals[i].set_shader_parameter("live",wheel.visible)
-		_seals[i].set_shader_parameter("caught",charged[i])
-		_seals[i].set_shader_parameter("warning",progress)
-		_seals[i].set_shader_parameter("phase",game.time)
+		_pose_socket(circles[i],_seals[i],dt,_live(i),charged[i],progress)
 
 func _answer(note: int) -> void:
 	# Each tower owns one note of the crossing motif. Finishing the pair
@@ -448,6 +557,7 @@ func splash(at: Vector3) -> void:
 			return
 
 func spikes(at: Vector3,dir: Vector3) -> void:
+	thorn_lane(at,dir,5.0,false)
 	for i in PAIRS.size():
 		if i==3 and not charged[3]:
 			continue

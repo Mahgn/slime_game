@@ -2,6 +2,8 @@ extends "res://scripts/return/beetle.gd"
 ## A tidal crab. The foreclaws draw in under overlapping amber scutes,
 ## then sweep apart as the shell hits the ground.
 
+const TideMeshes := preload("res://scripts/return/tide_meshes.gd")
+
 var _pearl: Node3D
 var _claws: Array[Node3D] = []
 var _amber: ShaderMaterial
@@ -21,10 +23,10 @@ func build_beetle() -> void:
 	_sac = _joint(_body, Vector3(0, 0.441, -0.114))
 	_oval(_sac, Vector3(0, -0.042, 0), Vector3(0.674, 0.25, 0.647), slate)
 	_oval(_sac, UP*0.133, Vector3(0.651, 0.413, 0.666), sea)
-	for i in 5:
+	for i in TideMeshes.SCUTE_COUNT:
 		var ridge := _joint(_sac, Vector3.ZERO)
 		_covers.append(ridge)
-		_shape(ridge, _scute(i), Vector3.ZERO, Vector3.ONE, _amber)
+		_shape(ridge, TideMeshes.scute(i), Vector3.ZERO, Vector3.ONE, _amber)
 	_pearl = _joint(_sac, Vector3(0, 0.704, -0.025))
 	_oval(_pearl, Vector3.ZERO, Vector3(0.153, 0.091, 0.201), slate)
 	_oval(_pearl, UP*0.052, Vector3(0.117, 0.109, 0.153), opal)
@@ -80,34 +82,6 @@ func build_beetle() -> void:
 	pose(0.0, Vector3.BACK, 0.0, 0.0, 0.0)
 
 
-# Round the central ridge and fold each scalloped edge down over the next.
-func _scute(index: int) -> ArrayMesh:
-	const WIDTH := 25
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for row in 9:
-		var v := row/8.0
-		for col in WIDTH:
-			var u := col/12.0 - 1.0
-			var phi := u*(1.46 + 0.148*v + 0.095*sin(index*2.7)) + 0.023*sin(v*PI + index)
-			var theta := (index-2)*0.508 + (v-0.5)*0.65 - 0.289*absf(u)
-			var lobe := cos(9.0*u + 0.15*index)
-			theta += 0.047*lobe + 0.109*absf(u)*sin(1.7*index)
-			var bevel := smoothstep(0.0, 0.48, v)*(1.0-smoothstep(0.84, 1.0, v))
-			var size := 0.646 + 0.09*bevel + 0.013*sin(PI*v)
-			size += 0.021*lobe + 0.072*smoothstep(0.58, 0.97, absf(u))*bevel
-			var point := Vector3(sin(phi)*cos(theta)*1.047, cos(phi)*cos(theta)*0.91, sin(theta)*1.06)
-			st.set_uv(Vector2(u, v))
-			st.set_uv2(Vector2(index, 0))
-			st.add_vertex(point*size)
-			if row and col:
-				var k := row*WIDTH+col
-				for n: int in [k-WIDTH-1, k-WIDTH, k-1, k-1, k-WIDTH, k]:
-					st.add_index(n)
-	st.generate_normals()
-	return st.commit()
-
-
 func _rest(i: int) -> Vector3:
 	var s := -1.0 if i < 3 else 1.0
 	var fore := float(i%3 - 1)
@@ -121,8 +95,10 @@ func pose(delta: float, facing: Vector3, charge: float, casting: float, hurt: fl
 	if delta > 0.0 and facing.length_squared() > 0.001:
 		var aim := atan2(facing.x, facing.z)
 		_turn = aim if locked else lerp_angle(_turn, aim, 1.0 - exp(-delta * 12.0))
-	_body.rotation.y = _turn
 	_gait(delta, travel, previous)
+	if offstage and delta > 0.0:
+		return
+	_body.rotation.y = _turn
 	var wind := smoothstep(0, 0.88, charge)
 	var slam := casting*casting
 	var breath := sin(_time*2.7)*0.022
@@ -153,6 +129,8 @@ func collapse(delta: float, sip: float) -> void:
 	_fall = minf(1.0, _fall + delta*3.75)
 	var blend := (_fall-before) / maxf(0.0001, 1.0-before)
 	_advance(delta, 0.0, 1.0-_fall)
+	if offstage and before >= 1.0:
+		return
 	_body.scale = Vector3.ONE.lerp(Vector3(0.83, 0.52, 0.83), _fall) * (1.0 - 0.45*sip)
 	_face.position = _face.position.lerp(Vector3(0, 0.25, 0.35), blend)
 	_sac.rotation = _sac.rotation.lerp(Vector3(0.16, 0, -0.24), blend)

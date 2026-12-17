@@ -3,6 +3,7 @@ extends "res://scripts/return/bloom.gd"
 
 const EMBER := Color("ff5d34")
 const SUN := Color("ffc44e")
+const FOAM := Color("78dcff")
 const LILAC := Color("c188ff")
 const UP := Vector3.UP
 const WIND := 0.65
@@ -76,6 +77,48 @@ func wave(at: Vector3, radius: float, telegraph: bool) -> void:
 	var ring := _effect(at + UP*0.05, WIND if telegraph else 0.37, _surf.bind(radius, telegraph))
 	if telegraph:
 		ring.set_meta(&"caster", at)
+
+
+func rebound(at: Vector3, dir: Vector3, span: float) -> void:
+	var reach := _span(at, dir, span)
+	if reach >= 0.05:
+		_effect(at + UP*0.05, 0.36, _backwash.bind(dir, reach))
+
+
+func _backwash(fx: Brush, dir: Vector3, span: float) -> void:
+	var t := fx.age / fx.duration
+	var flank := UP.cross(dir)*HALF_WIDTH
+	# The hit is immediate. Light the full lane before the foam rolls out.
+	var glow := Color(SUN, 0.36*(1.0 - smoothstep(0.0, 0.8, t)))
+	for side: float in [-1.0, 1.0]:
+		var edge := flank*side
+		fx.band(Vector3.ZERO, edge, dir*span, dir*span+edge, glow, Color(SUN, 0.0))
+	var count := ceili(span/1.85)
+	var stride := span/count
+	for i in count:
+		var beat := clampf((t - 0.12*i/count)/0.88, 0.0, 1.0)
+		var fade := 1.0 - smoothstep(0.22, 1.0, beat)
+		var front := stride*(i + 1.0 - 0.74*(1.0-beat)*(1.0-beat))
+		var foam := Color(FOAM, 0.95*fade)
+		var gold := Color(SUN, 0.84*fade)
+		var tip := Vector3.ZERO
+		var lip := Vector3.ZERO
+		var tail := Vector3.ZERO
+		for j in 13:
+			var x := (j-6)/6.0
+			var z := front - minf(front*0.7, 0.52)*x*x
+			var p := dir*z + flank*x
+			var height := (0.25 - 0.16*x*x + 0.04*sin(j*1.6+i+beat*6.0))*fade
+			var q := p - dir*minf(z, 0.11) + UP*height
+			var r := p - dir*minf(z, 0.68*stride)
+			if j > 0:
+				fx.band(lip, tail, q, r, gold, Color(SUN, 0.0))
+				fx.band(lip, tip, q, p, Color(PEARL, fade), foam)
+			if (j+i)%5 == 2:
+				fx.glint(q+UP*height*beat, 0.115*fade, Color(PEARL, fade))
+			tip = p
+			lip = q
+			tail = r
 
 
 func cancel_warning(at: Vector3) -> void:

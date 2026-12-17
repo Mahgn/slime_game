@@ -8,6 +8,7 @@ const ThunderIsle = preload("res://scripts/return/thunder_isle.gd")
 const Islands = preload("res://scripts/return/islands.gd")
 const Spirit = preload("res://scripts/return/spirits.gd")
 const Bug = preload("res://scripts/return/beetle_enemy.gd")
+const Pounce = preload("res://scripts/return/beetle_pounce.gd")
 const CombatFX = preload("res://scripts/return/combat_fx.gd")
 const Thaw = preload("res://scripts/return/thaw.gd")
 const SPAWN := Vector3(-2.2,0.04,4.30)
@@ -66,6 +67,7 @@ const CONTACT_SOUNDS := {
 }
 
 class Bolt:
+	var returned := false
 	var node: Node3D
 	var shooter: Node3D
 	var origin: Vector3
@@ -74,6 +76,9 @@ class Bolt:
 
 # The standalone starting positions are used by the component tests only.
 @export var crossing := false
+@export var hunt := false
+const Hunt = preload("res://scripts/return/hunt.gd")
+var chase: Hunt
 @export var sanctuary := false
 var skills := preload("res://scripts/return/echo_skills.gd").new()
 var route: Route
@@ -167,7 +172,7 @@ func _ready() -> void:
 	else:
 		route = Route.new()
 		add_child(route)
-		route.build()
+		route.build(hunt)
 	add_child(fx)
 	add_child(skills)
 	skills.setup(self)
@@ -199,7 +204,7 @@ func _ready() -> void:
 		_gate(Vector3(6.08,0,4.3),true)
 		_gate(Vector3(10.6,0,-0.75),false)
 		route.stage_bank(self)
-	for i in 3:
+	for i in (0 if hunt else 3):
 		var companion := Spirit.new()
 		add_child(companion)
 		companion.build_slime([Color("eda956"),Color("e18079"),Color("8bace0")][i], i+1)
@@ -219,6 +224,16 @@ func _ready() -> void:
 	hud.name = "HUD"
 	layer.add_child(hud)
 	hud.build(self)
+	if route:
+		if hunt:
+			chase = Hunt.new()
+			add_child(chase)
+			chase.build(self)
+		else:
+			route.opening.build(self)
+			route.relatives.build(self)
+		route.journey.build(self)
+		preload("res://scripts/return/first_draw.gd").prepare(world)
 
 func _process(delta: float) -> void:
 	# Sample the actors after their physics steps, before the child gardens.
@@ -315,6 +330,7 @@ func _make_bug(at: Vector3,role: Bug.Role,kind := 0,post: Node3D = null) -> Bug:
 		bug.model.free()
 		bug.model = preload("res://scripts/return/stone_bloom.gd").new() if kind==1 else preload("res://scripts/return/shellback.gd").new()
 		bug.life = 3 if kind==1 else 5
+	bug.max_life = bug.life
 	var parent := post if post else self
 	parent.add_child(bug.body)
 	# Keep the horizontal sweep just clear of the terrace under its feet.
@@ -392,16 +408,24 @@ func _camera(dt: float) -> void:
 	elif heart:
 		focus = heart.focus(p)
 		start = 0.86
+	if chase:
+		focus = chase.focus(self,focus)
 	if won:
 		focus = home+Vector3(0,1.30,-1.65)
-	target = target.lerp(focus,1.-exp(-dt*(2.5 if won else 6.8)))
+	# The whale shot already accounts for camera inertia along its path.
+	var directed := chase != null and chase.cinematic()
+	target = focus if directed else target.lerp(focus,1.-exp(-dt*(2.5 if won else 6.8)))
 	var zoom := 10.85 if won else lerpf(11.3,13.2,start)
-	eye.size = lerpf(eye.size,zoom,1.-exp(-dt*2.25))
+	if chase:
+		zoom = chase.zoom(zoom)
+	eye.size = zoom if directed else lerpf(eye.size,zoom,1.-exp(-dt*2.25))
 	eye.position = target+eye.basis.z*26
 	world.set_focus(p+OFFSET)
 	world.sky.set_shader_parameter("drift",Vector2(target.x,target.z)*0.016)
 	if route:
 		route.atmosphere(self)
+		if chase:
+			chase.frame(self)
 
 func _bank_focus(p: Vector3) -> Vector3:
 	var turn := smoothstep(6.6,10.0,p.x)
@@ -427,7 +451,7 @@ func _physics_process(dt: float) -> void:
 		facing = Vector3.BACK
 		if finish<2.8 and int((finish-dt)*4)!=int(finish*4):
 			fx.burst(home+Vector3(sin(finish*12.)*1.72,0.95,0),WARM,0.72)
-	else:
+	elif not chase or not chase.advance(self,dt):
 		_act(dt)
 	_camera(dt)
 	# Pose follows actual travel along the floor, including sliding on a wall.
@@ -440,18 +464,22 @@ func _physics_process(dt: float) -> void:
 		gaze = Vector3.BACK
 	elif absorbing:
 		gaze = (absorbing.body.position-player.position).slide(UP).normalized()
-	elif cast<=0 and knock.is_zero_approx() and travel.length()>0.18:
+	elif chase and chase.close_age>0.0 and cast<=0 and travel.length()<=0.18:
+		gaze = (chase.hunter.body.position-player.position).slide(UP).normalized()
+	elif cast<=0 and knock.is_zero_approx() and travel.length()>0.18 and not (chase and chase.cinematic()):
 		gaze = travel.normalized()
+	if chase and chase.phase==Hunt.Phase.PROWL:
+		chase.venom.advance(self,dt,travel)
 	slime.pose(dt,gaze,travel.length()/RUN_SPEED,player.velocity.y,charge,cast,hurt,acid,
 			travel,sip,player.is_on_floor() or won,skills.active,
 			absorbing.kind if absorbing and not absorbing.healing else -1)
 	var ground := _ray(player.position+UP*0.16,player.position-UP*4.5,1)
-	shade.visible = not ground.is_empty()
+	shade.visible = slime.visible and not ground.is_empty()
 	if shade.visible:
 		var height: float = player.position.y-ground.position.y
 		shade.position = ground.position+UP*0.024 + slime.foot_offset()*0.55
-		shade.scale = Vector3.ONE * lerpf(slime.foot_width(),0.65,smoothstep(0.0,2.2,height))
-	if not won and route and route.follow(self,dt):
+		shade.scale = slime.scale * lerpf(slime.foot_width(),0.65,smoothstep(0.0,2.2,height))
+	if hunt or (not won and route and route.follow(self,dt)):
 		return
 	if heart and not won:
 		heart.follow(self,dt)
@@ -497,13 +525,13 @@ func family_hop(i: int, from: Vector3, to: Vector3, t: float, dt: float, ready_j
 	var travel := velocity.slide(Vector3.UP).limit_length(RUN_SPEED)
 	ally.pose(dt,look.slide(Vector3.UP).normalized(),travel.length()/RUN_SPEED,
 			velocity.y,ready_jump,0,0,false,travel,0.0,lift<=0.001)
-	shadow.visible = not jump or not _ray(at+Vector3.UP*0.15,at-Vector3.UP*0.2,1).is_empty()
+	shadow.visible = ally.visible and (not jump or not _ray(at+Vector3.UP*0.15,at-Vector3.UP*0.2,1).is_empty())
 	shadow.position = at+Vector3.UP*0.022
 	shadow.scale = Vector3.ONE*lerpf(1.0,0.67,minf(lift,1.0))
 
 
 func awaiting_reunion() -> bool:
-	return route!=null and heart!=null and heart.gathered() and not won and skills.found<6 \
+	return not hunt and route!=null and heart!=null and heart.gathered() and not won and skills.found<6 \
 			and player.is_on_floor() and absf(player.position.y-home.y)<0.05 and player.position.distance_to(home)<2.42
 
 func healing_nearby() -> bool:
@@ -529,6 +557,8 @@ func _act(dt: float) -> void:
 	_walk(dt)
 	var p := player.position
 	var limit := 0.9 if route and p.z< -11.0 else -2.0
+	if chase and chase.above():
+		limit = 2.7
 	if route and route.lift and route.lift.over_hollow(p):
 		limit += route.lift.LOW.y
 	if p.y < limit:
@@ -536,7 +566,10 @@ func _act(dt: float) -> void:
 		return
 	if route:
 		route.advance(self,dt)
-	if player.is_on_floor():
+	if chase and heart and heart.life==0 and chase.reclaim(self,dt):
+		_win()
+		return
+	if not hunt and player.is_on_floor():
 		if not route and crossing:
 			path.advance(p,bank_guard.life==0)
 			if path.cleared:
@@ -549,6 +582,12 @@ func _act(dt: float) -> void:
 	var origin := eye.project_ray_origin(cursor)
 	var ray := eye.project_ray_normal(cursor)
 	var aim := (origin+ray*((p.y+OFFSET.y-origin.y)/ray.y)-p).slide(UP)
+	# Clicking a tall thorn should work even if its tip projects past the bank.
+	if chase and chase.phase==Hunt.Phase.PROWL and mouse_active:
+		var picked := _ray(origin,origin+ray*eye.far,13)
+		if not picked.is_empty() and picked.collider.has_meta("cover"):
+			var z: float = picked.collider.position.z
+			aim.z = clampf(p.z+aim.z,z-1.48,z+1.48)-p.z
 	# Clicking high on the bulb should still aim at its base in the arena.
 	if heart and mouse_active and _ray(origin,origin+ray*eye.far,4).get("collider")==heart.bulb:
 		aim = (heart.position-p).slide(UP)
@@ -559,7 +598,7 @@ func _act(dt: float) -> void:
 	if mouse_active and aim.length()>0.12:
 		facing = aim.normalized()
 	skills.advance(dt)
-	if Input.is_action_pressed("garden_whip") and whip_cd<=0 and cast<=0.4 and sip<=0:
+	if (not chase or chase.can_lash()) and Input.is_action_pressed("garden_whip") and whip_cd<=0 and cast<=0.4 and sip<=0:
 		swipe = facing
 		gaze = swipe
 		whip_cd = 0.45
@@ -572,7 +611,10 @@ func _act(dt: float) -> void:
 		var aim_at := contact
 		if not contact.is_finite():
 			var end := p+OFFSET+swipe*REACH
-			aim_at = _ray(p+OFFSET,end,1).get("position",end)
+			var barrier := _ray(p+OFFSET,end,1)
+			aim_at = barrier.get("position",end)
+			if impact<=0 and chase and chase.phase==Hunt.Phase.PROWL and not barrier.is_empty() and barrier.collider.has_meta("cover"):
+				chase.venom.rebuff(self,aim_at)
 		fx.whip(p+OFFSET,aim_at,minf(1.0,1.0-impact/HIT_TIME),contact.is_finite(),acid)
 	else:
 		fx.recover(p+OFFSET,dt)
@@ -582,7 +624,8 @@ func _act(dt: float) -> void:
 		gaze = facing
 		_fire(player,facing)
 	for bug in bugs:
-		_think(bug,dt)
+		if not chase or not chase.controls(bug):
+			_think(bug,dt)
 	if not absorbing and sip<=0:
 		fx.stop_siphon()
 	_projectiles(dt)
@@ -604,6 +647,8 @@ func _steer(v: Vector3, step: Vector3, grounded: bool, dt: float) -> Vector3:
 
 func _walk(dt: float) -> void:
 	var dir := Input.get_vector("garden_left","garden_right","garden_up","garden_down")
+	if chase and not chase.can_walk(dir):
+		dir = Vector2.ZERO
 	var ground := player.is_on_floor()
 	var v := player.velocity.slide(UP)-knock
 	knock = knock.move_toward(Vector3.ZERO,dt*22)
@@ -655,7 +700,50 @@ func _ray(a: Vector3,b: Vector3,mask: int) -> Dictionary:
 
 # Wind-up and impact use the same reach, cone and line of sight. Only the
 # last physics tick deals damage. The nearest contact leads the drawing.
+func _bat_spit(connect_now: bool) -> Vector3:
+	var origin := player.position+OFFSET
+	var best := 2.05*2.05
+	var shot: Bolt
+	for b in bolts:
+		if b.shooter==player:
+			continue
+		var delta := b.node.position-origin
+		if delta.length_squared()>best or absf(delta.y)>0.88 or delta.dot(b.velocity)>=0:
+			continue
+		if delta.normalized().dot(swipe)<0.72 or not _ray(origin,b.node.position,5).is_empty():
+			continue
+		best = delta.length_squared()
+		shot = b
+	if not shot:
+		return Vector3.INF
+	var point := shot.node.position
+	if connect_now:
+		# Commit to this angle once. A moving spitter can dodge its own shot.
+		var source := _living_bug(shot.shooter) if is_instance_valid(shot.shooter) else null
+		var back := -shot.velocity.normalized()
+		if source and (source.body.position+OFFSET-point).dot(back)>0:
+			back = point.direction_to(source.body.position+OFFSET)
+		shot.node.queue_free()
+		shot.origin = player.position
+		shot.shooter = player
+		shot.returned = true
+		shot.time = 0.0
+		shot.velocity = back*14.0
+		shot.node = fx.shot(point,false,shot.velocity,true)
+		slime.tug(swipe,true)
+		fx.hit(point,back,true)
+		_sound("deflect",-2,point)
+	return point
+
 func _strike(connect_now: bool) -> Vector3:
+	if chase:
+		if acid:
+			var reflected := _bat_spit(connect_now)
+			if reflected.is_finite():
+				return reflected
+		var fruit := chase.lash_fruit(self,connect_now)
+		if fruit.is_finite():
+			return fruit
 	if heart:
 		var hit := heart.strike(self,connect_now)
 		if hit.is_finite():
@@ -670,8 +758,9 @@ func _strike(connect_now: bool) -> Vector3:
 			return hit
 	var nearest := Vector3.INF
 	var finished := false
+	var ruptured := false
 	for bug in bugs:
-		if bug.life<=0:
+		if bug.life<=0 or (chase and chase.escaping(bug)):
 			continue
 		var v := bug.body.position-player.position
 		if v.length()>REACH+0.46 or absf(v.y)>1.24 or v.slide(UP).normalized().dot(swipe)<0.64:
@@ -682,12 +771,19 @@ func _strike(connect_now: bool) -> Vector3:
 		if player.position.distance_squared_to(point)<player.position.distance_squared_to(nearest):
 			nearest = point
 		if connect_now:
-			_damage(bug,1,false,Vector3.INF,false)
+			if chase and chase.parry(self,bug,point):
+				continue
+			var combo := chase!=null and not bug.kind and bug!=chase.hunter and bug.sticky>0
+			if combo:
+				ruptured = true
+				bug.sticky = 0
+				fx.burst(point,CombatFX.SAP,0.84)
+			_damage(bug,2 if combo else 1,false,Vector3.INF,false)
 			finished = finished or bug.life==0
-			slime.tug(swipe,bug.life==0)
-			fx.hit(point,v.normalized(),bug.life==0)
+			slime.tug(swipe,combo or bug.life==0)
+			fx.hit(point,v.normalized(),combo or bug.life==0)
 	if connect_now and nearest.is_finite():
-		_sound("split" if finished else "carapace")
+		_sound("combo" if ruptured else ("split" if finished else "carapace"))
 	return nearest
 
 func _damage(bug: Bug,amount: int, from_acid := false,source := Vector3.INF, audible := true) -> void:
@@ -712,6 +808,8 @@ func _damage(bug: Bug,amount: int, from_acid := false,source := Vector3.INF, aud
 	elif audible:
 		_sound("split" if bug.life==0 else "carapace")
 	if bug.life==0:
+		if chase and bug==chase.hunter:
+			chase.signs.hide()
 		if bug.kind and bug.wind>0:
 			skills.fx.cancel_warning(bug.body.position)
 		bug.model.hold = CombatFX.CONTACT
@@ -725,6 +823,8 @@ func _damage(bug: Bug,amount: int, from_acid := false,source := Vector3.INF, aud
 			bug.fading = 1.0
 
 func _think(bug: Bug,dt: float) -> void:
+	if chase and chase.graze(self,bug,dt):
+		return
 	if bug.eaten:
 		# A second defeat leaves nothing to absorb. Play the collapse on
 		# the disabled body while the last acid droplets fall away.
@@ -739,12 +839,18 @@ func _think(bug: Bug,dt: float) -> void:
 				bug.shade.hide()
 		return
 	var to := player.position-bug.body.position
+	# Keep the encounter and its animation clocks running. Only skip writing
+	# the rig beyond the camera, with room for its shadow and camera motion.
+	bug.model.offstage = to.length_squared()>14.0*14.0 and \
+			absf(eye.basis.y.dot(bug.body.position-eye.position))>eye.size*0.5+4.0
 	bug.hurt = maxf(0,bug.hurt-dt*3.6)
 	bug.cast = maxf(0,bug.cast-dt*3.25)
 	if bug.life==0:
 		bug.model.collapse(dt, sip if absorbing==bug else 0.0)
 		var close := to.length()<=2.36 and _ray(player.position+OFFSET,bug.body.position+OFFSET,1).is_empty()
 		if skills.has(bug.kind) and (not bug.healing or health>=HEARTS):
+			if chase and bug==chase.hunter:
+				chase.finish_pull()
 			if absorbing==bug:
 				absorbing = null
 				sip = 0
@@ -753,7 +859,8 @@ func _think(bug: Bug,dt: float) -> void:
 			bug.fading = 1.0
 			return
 		var free: bool = (absorbing==bug or (not absorbing and sip<=0)) and (bug.kind==0 or skills.core)
-		if close and free and Input.is_action_pressed("garden_absorb") and player.is_on_floor():
+		var available: bool = close and free and player.is_on_floor()
+		if available and Input.is_action_pressed("garden_absorb"):
 			absorbing = bug
 			sip += dt/SIP_TIME
 			fx.siphon(bug.body.position+UP*0.34,player.position+OFFSET,sip)
@@ -776,6 +883,11 @@ func _think(bug: Bug,dt: float) -> void:
 		elif absorbing==bug:
 			absorbing = null
 			sip = 0
+		if chase and bug==chase.hunter:
+			if bug.eaten:
+				chase.finish_pull()
+			else:
+				chase.offer(self,dt,available)
 		return
 	var before := bug.body.position
 	var charging := bug.wind>0
@@ -794,6 +906,8 @@ func _think(bug: Bug,dt: float) -> void:
 	if bug.kind:
 		skills.think(bug,dt,visible)
 		return
+	if chase and Pounce.advance(self,bug,dt,visible):
+		return
 	bug.advance(dt,player,visible,opening)
 	if bug.wind>0 and not charging:
 		battled = true
@@ -801,6 +915,7 @@ func _think(bug: Bug,dt: float) -> void:
 	if bug.wind>=WINDUP:
 		_fire(bug.body,bug.dir)
 		bug.fired()
+		bug.pounce_next = true
 	bug.model.pose(dt,bug.dir,bug.wind/WINDUP,bug.cast,bug.hurt,bug.body.position-before,bug.wind>=Bug.LOCK)
 
 func _fire(who: Node3D,dir: Vector3) -> void:
@@ -809,7 +924,8 @@ func _fire(who: Node3D,dir: Vector3) -> void:
 	bolt.shooter = who
 	bolt.origin = who.position
 	bolt.velocity = dir*(6.35 if enemy else 14.0)
-	bolt.node = fx.shot(who.position+OFFSET,enemy,bolt.velocity)
+	bolt.node = fx.shot(who.position+OFFSET,enemy,bolt.velocity,chase!=null and who==chase.hunter.body,
+			player if enemy and chase and acid else null)
 	bolts.append(bolt)
 	_sound("enemy_spit" if enemy else "player_spit",0,who.position)
 
@@ -826,6 +942,10 @@ func _projectiles(dt: float) -> void:
 		var a := b.node.position
 		var end := a+b.velocity*dt
 		var collision := _ray(a,end,13 if b.shooter==player else 3)
+		if chase and chase.hit_pod(self,a,collision.get("position",end)):
+			b.node.queue_free()
+			bolts.remove_at(i)
+			continue
 		if collision.is_empty() and b.time<2.1:
 			b.node.position = end
 			continue
@@ -870,11 +990,11 @@ func _projectiles(dt: float) -> void:
 				fx.burst(point,WARM,0.82)
 				_sound("deflect",0,point)
 			else:
-				_damage(victim,1,true,b.origin)
+				_damage(victim,2 if b.returned else 1,true,b.origin)
 			strong = victim.life==0
 		else:
 			_sound("impact_acid",-5,point)
-		fx.splat(point,incoming,b.shooter!=player,strong)
+		fx.splat(point,incoming,b.shooter!=player and not target_body.has_meta("cover"),strong)
 
 func take_hit(incoming: Vector3) -> bool:
 	if skills.block(incoming):
@@ -900,10 +1020,10 @@ func _dissolve(body: StaticBody3D,point: Vector3) -> void:
 	body.collision_layer = 0
 	Thaw.dissolve(body,point)
 
-func _clear() -> void:
+func _clear(reset_survivors := false,keep_cooldowns := false) -> void:
 	fx.reset()
 	deflected = 0
-	skills.clear()
+	skills.clear(keep_cooldowns)
 	if route:
 		for zone in route.zones:
 			zone.retry()
@@ -917,7 +1037,11 @@ func _clear() -> void:
 		bug.disengage()
 		bug.cast = 0.0
 		bug.delay = 1.12
-		if bug.kind==2 and bug.life>0:
+		var rematch := reset_survivors and bug.life>0 and not (chase and chase.escaping(bug))
+		if rematch:
+			bug.life = bug.max_life
+			bug.body.velocity = Vector3.ZERO
+		if rematch or (bug.kind==2 and bug.life>0):
 			bug.body.position = bug.post
 			bug.shade.position = bug.post+UP*0.021
 			bug.glint.position = bug.post+UP*0.42
@@ -928,7 +1052,8 @@ func _clear() -> void:
 			bug.shade.hide()
 
 func _return(defeated: bool) -> void:
-	_clear()
+	var keep_cooldowns := hunt and not defeated
+	_clear(hunt and defeated,keep_cooldowns)
 	_sound("return",-3 if defeated else 0)
 	if grove:
 		grove.retry()
@@ -943,8 +1068,9 @@ func _return(defeated: bool) -> void:
 	charge = 0
 	jump_buffer = 0
 	impact = 0
-	whip_cd = 0
-	shot_cd = 0
+	if not keep_cooldowns:
+		whip_cd = 0
+		shot_cd = 0
 	cast = 0
 	hurt = 0
 	coyote = 0
@@ -952,6 +1078,8 @@ func _return(defeated: bool) -> void:
 	absorbing = null
 	invulnerable = 1.42
 	falls += 1
+	if chase:
+		chase.retry(self,defeated)
 	if defeated:
 		health = HEARTS
 	fx.burst(checkpoint+OFFSET,TEAL,1.15)

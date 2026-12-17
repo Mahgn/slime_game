@@ -3,6 +3,7 @@ extends "res://scripts/return/echo_garden.gd"
 ## the ground, amber husks have to be stripped before a stone can put out roots.
 const SeedBud = preload("res://scripts/return/nursery_bud.gd")
 const Leaf = preload("res://scripts/return/lily.gd")
+const Geodes = preload("res://scripts/return/geodes.gd")
 const WEST_BUD := Vector3(-37.5,0,-25)
 const POOL_BUD := Vector3(27,0,-38)
 const FIRST := Vector3(-26,0,-5.8)
@@ -12,7 +13,7 @@ const CRADLE := Vector3(0,0,-1.62)
 const BLUE := Color("87eaff")
 const VIOLET := Color("e4b9ff")
 
-var _geodes := preload("res://scripts/return/geodes.gd").new()
+var _geodes: Dictionary[int, Geodes] = {}
 var sprout: Bug
 var court: Array[Bug] = []
 var ridge: Array[Bug] = []
@@ -49,9 +50,10 @@ func design() -> void:
 	await terrace(0,-51,16,18,Color("ad8fb4"), "NE", Vector4i(8,5,6,1),Vector3(6.7,0,-51))
 	await terrace(0,-76,16,16,Color("d7b87d"), "NS", Vector4i(6,3,1,8),Vector3(0,0,-69.4))
 	await _scenery()
-	await _pace()
-	_geodes.finish(self, masonry)
-	_geodes = null
+	for bank in _geodes:
+		await _pace()
+		_geodes[bank].finish(self, masonry, bank)
+	_geodes.clear()
 	_to_sprout = await link(-8,0,-17,0)
 	# The approach curves west so the slime can line up both buds from the left.
 	_to_twins = await link(-26,-8,-26,-17,false,-1)
@@ -374,4 +376,9 @@ func _quartz(p: Vector3, height: float, narrow := false) -> void:
 	var radius := 0.54 if narrow else 0.78
 	_outcrop(p,radius,0.29,Color("688986"),true)
 	garden.patch(p+Vector3(0.26,0.0,0.78),0.93,false)
-	_geodes.cluster(p,height,rng,narrow)
+	# Keep the layout RNG in placement order, but cull the distant banks separately.
+	var root := Vector2(p.x,p.z)
+	var bank := bank_rims.find_custom(func(rim): return Geometry2D.is_point_in_polygon(root,rim))
+	if not _geodes.has(bank):
+		_geodes[bank] = Geodes.new()
+	_geodes[bank].cluster(p,height,rng,narrow)

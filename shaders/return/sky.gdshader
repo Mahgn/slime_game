@@ -1,15 +1,27 @@
-shader_type canvas_item;
-render_mode unshaded;
+shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled, depth_draw_never;
+
+uniform vec2 scroll;
+uniform sampler2D skyline : filter_linear, repeat_disable;
+
+void vertex() {
+	POSITION = vec4(VERTEX.x,-VERTEX.y, CLIP_SPACE_FAR + 0.0001, 1.0);
+}
 
 #include "res://shaders/return/clouds.gdshaderinc"
 
 // Tiny pinpricks of light rise in the nursery. In the tide gardens these
 // become translucent air bubbles. The clock stops with the game.
 float glints(vec2 p, float tide) {
-	vec2 cell = floor(p);
-	float seed = flow_noise(cell);
+	ivec2 cell = ivec2(floor(p));
+	float seed = flow_corners(cell.x + 157 * cell.y).x;
+	if (seed <= 0.37) return 0.;
 	vec2 q = fract(p) - vec2(0.17,0.19) - vec2(0.66,0.62)*fract(vec2(19.43,37.2)*seed);
+	// Reject empty cells before computing the wind offset.
+	if (abs(q.x)>0.155 || abs(q.y)>0.147) return 0.;
 	q += vec2(0.063,0.055)*sin(wind*vec2(1.0,1.27)+seed*91.0);
+	// Even the widest bubble fades out at radius 0.079 + 0.012.
+	if (dot(q,q) > 0.0084) return 0.;
 	float r = length(q);
 	float radius = 0.018 + 0.061*fract(17.3*seed);
 	float ring = abs(r - radius);
@@ -37,5 +49,10 @@ void fragment() {
 		float veil = flow_noise(curtain*vec2(43.0,2.1));
 		sky += vec3(0.047,0.074,0.12)*weather.z*smoothstep(0.24,0.93,mist*0.75+veil*0.25);
 	}
-	COLOR = vec4(sky,1.0);
+	// The skyline is premultiplied and has a one-texel guard band.
+	vec2 pixel = 1.0/vec2(textureSize(skyline,0));
+	vec2 uv = (UV - scroll)*(1.0 - 2.0*pixel) + pixel;
+	vec4 haze = texture(skyline,uv);
+	ALBEDO = haze.rgb + clamp(sky,0.0,1.0)*(1.0-haze.a);
+	ALPHA = 1.0;
 }

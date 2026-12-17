@@ -1,0 +1,212 @@
+extends "res://tests/return_play.gd"
+const Hunt = preload("res://scripts/return/hunt.gd")
+const Menu = preload("res://scripts/return/menu.gd")
+
+func _until(phase: int,limit: int) -> bool:
+	for i in limit:
+		if game.chase.phase==phase:
+			return true
+		await physics_frame
+	check(false,"expected phase "+str(phase)+" at "+str(game.player.position))
+	return false
+
+func _test() -> void:
+	game = load(Menu.FIRST).instantiate()
+	root.add_child(game)
+	current_scene = game
+	await frames(61)
+	if not game.get("chase"):
+		quit(2)
+		return
+	var party: Array = [game,game.player,game.eye,game.music] + game.family
+	var ch: Hunt = game.chase
+	var hud = game.find_child("HUD",true,false)
+	var hints: bool = game.preferences.show_hints
+	game.preferences.show_hints = true
+	check(game.player.is_on_floor() and game.slime.scale.x>1.5,"fed hero on upper bank")
+	await snap("hunt_01_meadow")
+	var start := ch.hunter.body.position
+	Input.action_press("garden_right")
+	await frames(38)
+	check(hud._hint()==["E","Притянуть плод"],"introduce pulling fruit")
+	await snap("hunt_02_flee")
+	Input.action_release("garden_right")
+	await move_to("right",-34.8)
+	await jump("right",56)
+	check(game.falls==0 and game.player.position.x> -32.3,"jump into orchard")
+	Input.action_press("garden_right")
+	await _until(Hunt.Phase.SHADOW,150)
+	Input.action_release("garden_right")
+	check(ch.meals>=4 and ch.hunter.body.position.x>start.x+1.0,"fruit and fleeing hunter")
+	await frames(92)
+	await snap("hunt_03_shadow")
+	await _until(Hunt.Phase.SNATCH,100)
+	var view: Basis = game.eye.basis
+	await frames(100)
+	await snap("hunt_04_dive")
+	await frames(66)
+	await snap("hunt_04_lift")
+	await frames(42)
+	await snap("hunt_05_swallow")
+	check(ch.flight.wake._bead.visible and game.slime.visible and
+			ch.flight.drop.y<game.player.position.y-0.8,"the drop tears free before the bite")
+	await frames(24)
+	await snap("hunt_05_split")
+	await frames(28)
+	await snap("hunt_05_closed")
+	check(not game.slime.visible and ch.maw.to_local(ch.flight.drop).y< -1.0,
+			"survivor outside the closed mouth")
+	await frames(55)
+	await snap("hunt_06_wake")
+	await frames(59)
+	await snap("hunt_06_bank")
+	await frames(44)
+	await snap("hunt_06_crest")
+	await _until(Hunt.Phase.FALL,90)
+	await frames(13)
+	await snap("hunt_07_turn")
+	await frames(78)
+	await snap("hunt_07_fall")
+	await frames(91)
+	await snap("hunt_07_approach")
+	await frames(27)
+	await snap("hunt_07_impact")
+	check(game.slime.eyes_shut>0.9 and not game.battled,"eyes closed at impact")
+	await frames(59)
+	await snap("hunt_07_look")
+	check(game.gaze.x< -0.65 and game.slime.eyes_shut==0 and game.eye.size<5.0,"wakes, looks back")
+	await frames(51)
+	await snap("hunt_07_listen")
+	check(game.gaze.x>0.5 and ch.cinematic(),"notices beetle before camera pulls back")
+	await _until(Hunt.Phase.TURN,90)
+	check(game.eye.basis.is_equal_approx(view) and not ch.flight.visible and not ch.maw.visible
+			and game.slime.visible and is_equal_approx(game.music.whale_gain,1.0),
+			"camera, music and survivor restored")
+	await frames(245)
+	check(game.player.is_on_floor() and game.slime.scale.x<0.7 and ch.hunter.body.position.distance_to(Hunt.BERRIES[Hunt.BANK_FRUIT])<1.6,"small survivor and same beetle")
+	check(ch.resting and not game.battled and ch._wind==0 and game.gates.size()==4 and game.health==game.HEARTS,"safe while learning controls")
+	check(hud._hint()==["WASD","Движение"],"movement first, no hint timeout")
+	game.preferences.show_hints = false
+	check(hud._hint().is_empty(),"disabled hints stay hidden")
+	game.preferences.show_hints = true
+	await snap("hunt_08_prey")
+	Input.action_press("garden_whip")
+	await frames(2)
+	Input.action_release("garden_whip")
+	await frames(53)
+	check(not ch.resting and game.battled and ch.hunter.body.position==Hunt.PERCH,"first lash draws attention")
+	check(hud._hint()==["ЛКМ","Удар хлыстом"],"introduce whip on engagement")
+	await snap("hunt_08_ready")
+	await frames(53)
+	await snap("hunt_09_charge")
+	await frames(42)
+	check(game.gates.size()==3 and ch.hunter.life==3,"acid eats the cover")
+	await snap("hunt_09_thaw")
+	await move_to("down",6.91)
+	await frames(55)
+	await snap("hunt_09_lunge")
+	await frames(26)
+	await snap("hunt_10_honey")
+	check(ch.hunter.life==2 and ch._stun>0,"beetle broke fruit and is vulnerable")
+	await move_to("right",-15.42)
+	aim(ch.hunter.body.position)
+	Input.action_press("garden_whip")
+	await frames(56)
+	Input.action_release("garden_whip")
+	await snap("hunt_11_remains")
+	if not check(ch.hunter.life==0,"two hits finish stunned hunter"):
+		await _finish()
+		return
+	check(hud._hint().is_empty(),"let the sap emerge before offering the key")
+	await frames(52)
+	await snap("hunt_11_offer")
+	check(hud._hint()==["E","Удерживать"],"only show hold control after the visual pull")
+	Input.action_press("garden_absorb")
+	await frames(28)
+	check(hud._hint().is_empty(),"progress replaces the hold prompt")
+	await snap("hunt_12_sip")
+	await frames(20)
+	Input.action_release("garden_absorb")
+	await frames(34)
+	await snap("hunt_13_prowl")
+	check(hud._hint().is_empty() and ch.venom.pulse>0.4,"echo the intake without a second prompt")
+	game.preferences.show_hints = hints
+	if not check(game.acid and ch.phase==Hunt.Phase.PROWL and game.slime.scale.x>0.98,"acid and regained size"):
+		await _finish()
+		return
+	await move_to("up",4.36)
+	aim(ch.roots.position+Vector3.UP*1.93+Vector3.FORWARD*1.31)
+	await frames(19)
+	check(ch.venom.aimed==ch.roots,"the upper thorns respond to aim")
+	await snap("acid_aim")
+	aim(Vector3(-9.43,0,4.31))
+	Input.action_press("garden_acid")
+	await frames(4)
+	Input.action_release("garden_acid")
+	check(not ch.venom.aimed and not ch.venom._mouth.visible,"spit releases the held drop")
+	await frames(48)
+	await snap("hunt_14_roots")
+	check(game.gates.size()==2,"acid opens the new bank")
+	await move_to("right",-9.5)
+	await jump("right",56)
+	await snap("hunt_15_home")
+	check(not ch.venom._mouth and not ch.venom._wood,"leaving the bank ends the echo")
+	if not check(ch.phase==Hunt.Phase.BEYOND and game.falls==0,"cross gap onto original bank"):
+		await _finish()
+		return
+	await move_to("right",1.56)
+	await snap("hunt_16_pursuit")
+	check(ch.grazer==game.bugs[0] and not game.bugs[0].engaged and game.bugs[0].body.position.distance_to(game.bugs[0].post)>0.2,"second beetle moves to feed before combat")
+	aim(Vector3(6,0,4.36))
+	Input.action_press("garden_acid")
+	await frames(8)
+	Input.action_release("garden_acid")
+	await frames(41)
+	check(game.gates.size()==1,"second thicket dissolved")
+	check(ch.grazer==game.bugs[0],"last bite gives a brief opening at the thicket")
+	await move_to("right",6.45)
+	await snap("hunt_17_duel")
+	aim(ch.pods[Hunt.FEEDING_FRUIT].position)
+	Input.action_press("garden_acid")
+	await frames(9)
+	Input.action_release("garden_acid")
+	await frames(12)
+	check(ch.grazer==null and ch.ripe[Hunt.FEEDING_FRUIT]==0 and game.bugs[0].life==2 and game.bugs[0].stagger>0,"burst fruit interrupts the second beetle")
+	await snap("hunt_18_duel")
+	await move_to("right",8.65)
+	aim(game.bugs[0].body.position)
+	Input.action_press("garden_whip")
+	await frames(11)
+	Input.action_release("garden_whip")
+	check(game.bugs[0].life==0 and game.bugs[0].sticky==0,"one lash consumes the mark")
+	await move_to("right",9.56)
+	await frames(18)
+	if not check(game.bugs[0].life==0 and game.falls==0,"second beetle down"):
+		await _finish()
+		return
+	await _continue_chapter(party)
+
+func _vista() -> void:
+	await frames(4)
+	await snap("hunt_19_vista")
+	check(game.chase.maw.visible,"the same beast returns")
+	var gel = game.chase.ending
+	print("PASSAGE t=",game.chase._pass," available=",gel._chance)
+	check(gel.can_taste(game) and gel.bead.visible,"lost gel comes within reach")
+	var before: int = game.health
+	Input.action_press("garden_absorb")
+	await frames(24)
+	await snap("hunt_draw")
+	await frames(21)
+	Input.action_release("garden_absorb")
+	print("REGAINED ",gel._caught," scale=",game.slime.scale.x," hp=",game.health)
+	check(gel._caught==1 and is_equal_approx(game.slime.scale.x,1.05) and game.health==before and not gel.bead.visible,"pull gel into the body without farming health")
+	print("LOOKOUT t=",game.time)
+
+func _after_chapter() -> void:
+	key(KEY_R,true)
+	await frames(4)
+	key(KEY_R,false)
+	game = current_scene
+	check(game.hunt and game.chase.phase==Hunt.Phase.FEAST and game.checkpoint==Hunt.START and not game.acid and game.health==4,"restart in orchard")
+	await _finish()

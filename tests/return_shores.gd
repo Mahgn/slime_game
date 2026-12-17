@@ -57,10 +57,7 @@ func _run() -> void:
 	print("FAILED CHECKS ", failures)
 	space = null
 	ray = null
-	game._stop_effects()
-	game.queue_free()
-	for i in 8:
-		await process_frame
+	await preload("res://tests/return_teardown.gd").dispose(game)
 	quit(0 if failures == 0 else 1)
 
 

@@ -45,8 +45,8 @@ func _spikes(local: Vector3,label := "",dodge := false) -> void:
 	for i in 140:
 		if game.skills.cooldowns[1]<=0: break
 		await t.frames(1)
-	t.aim(start+local)
 	await t.frames(2)
+	t.aim(start+local)
 	Input.action_press("garden_skill")
 	await t.frames(2)
 	Input.action_release("garden_skill")

@@ -122,7 +122,6 @@ func _run() -> void:
 	_inspect("court",route.gardens[3])
 	await _view("court",Vector3(0,0,4.2),route.gardens[3])
 	await _view("rose",Vector3(-3.2,0,-1),route.gardens[3])
-	game.queue_free()
-	await process_frame
+	await preload("res://tests/return_teardown.gd").dispose(game)
 	print("FAILED CHECKS ",errors)
 	quit(1 if errors else 0)

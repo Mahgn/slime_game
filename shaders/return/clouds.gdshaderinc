@@ -3,6 +3,8 @@ uniform float wind;
 uniform float evening = 0.0;
 uniform vec3 weather = vec3(0.0);
 
+#define CLOUD_LATTICE
+uniform sampler2D cloud_lattice : filter_nearest, repeat_disable;
 #include "res://shaders/return/flow_noise.gdshaderinc"
 
 // Broad banks stay in the shot throughout the climb. The ripples are

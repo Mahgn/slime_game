@@ -15,6 +15,7 @@ var mouse_sensitivity_scale := 1.0
 var invert_y := false
 var camera_shake := 0.0
 var fullscreen := false
+var limit_frames := false
 var show_hints := true
 
 var _settings_path := FILE_PATH
@@ -90,6 +91,7 @@ func load_settings(path: String = FILE_PATH) -> Error:
 		invert_y = _read_bool(config, "controls", "invert_y", invert_y)
 		camera_shake = _read_number(config, "controls", "camera_shake", camera_shake, 0.0, 1.0)
 		fullscreen = _read_bool(config, "display", "fullscreen", fullscreen)
+		limit_frames = _read_bool(config, "display", "limit_frames", limit_frames)
 		show_hints = _read_bool(config, "interface", "show_hints", show_hints)
 	_apply_audio()
 	_apply_window()
@@ -109,6 +111,8 @@ func save_settings() -> Error:
 	config.set_value("controls", "invert_y", invert_y)
 	config.set_value("controls", "camera_shake", camera_shake)
 	config.set_value("display", "fullscreen", fullscreen)
+	if limit_frames:
+		config.set_value("display", "limit_frames", true)
 	if not show_hints:
 		config.set_value("interface", "show_hints", false)
 	var result := config.save(_settings_path)
@@ -184,6 +188,7 @@ func _set_defaults() -> void:
 	invert_y = false
 	camera_shake = 0.0
 	fullscreen = false
+	limit_frames = false
 	show_hints = true
 
 

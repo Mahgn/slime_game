@@ -30,27 +30,29 @@ func _run() -> void:
 		root.mode = Window.MODE_WINDOWED
 		root.size = Vector2i(1280,720)
 		await process_frame
-	var plane := ColorRect.new()
-	plane.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var camera := Camera3D.new()
+	root.add_child(camera)
 	var sky := ShaderMaterial.new()
 	sky.shader = SKY
 	sky.set_shader_parameter("drift",Vector2.ZERO)
 	sky.set_shader_parameter("wind",3.5)
 	sky.set_shader_parameter("evening",0.0)
 	sky.set_shader_parameter("weather",Vector3.ZERO)
-	plane.material = sky
 	var horizon := Horizon.new()
-	plane.add_child(horizon)
+	horizon.setup(sky)
 	var start := Time.get_ticks_usec()
-	root.add_child(plane)
+	root.add_child(horizon)
 	print("Sky setup us ",Time.get_ticks_usec()-start)
-	var landscape: SubViewport = horizon.get_node("Landscape")
-	var mist: Sprite2D = horizon.get_node("Mist")
-	var drops: MeshInstance2D = horizon.get_node("Rain")
+	var filtered: SubViewport = horizon.get_node("Filtered")
+	var landscape: SubViewport = filtered.get_node("Landscape")
+	var kernel: Sprite2D = filtered.get_node("Tent")
+	var drops: MeshInstance3D = horizon.get_node("Rain")
 	_check(landscape.get_child_count()==2 and landscape.transparent_bg and landscape.disable_3d,"skyline only")
 	_check(landscape.size==Vector2i(Horizon.VIEW*0.5),"half-resolution sky buffer")
-	_check(mist.texture==landscape.get_texture() and mist.scale*Vector2(landscape.size)==Horizon.VIEW,"sky coverage")
-	_check(drops.get_index()>mist.get_index() and drops.get_viewport()==plane.get_viewport(),"sharp rain")
+	_check(filtered.size==landscape.size+Vector2i(2,2) and filtered.transparent_bg and filtered.disable_3d,"filter margin")
+	_check(kernel.texture==landscape.get_texture() and kernel.material.shader==Horizon.MIST_FILTER,"filter input")
+	_check(sky.get_shader_parameter("skyline")==filtered.get_texture() and horizon.mesh.size==Vector2(2,2),"sky coverage")
+	_check(drops.material_override.render_priority>sky.render_priority and drops.get_viewport()==horizon.get_viewport(),"sharp rain")
 	var sheets := landscape.get_children()
 	sheets.append(drops)
 	var triangles := 0
@@ -61,7 +63,7 @@ func _run() -> void:
 	print("Sky triangles ",triangles)
 	_check(triangles<60000,"sky triangle budget")
 	var arrays := drops.mesh.surface_get_arrays(0)
-	var positions: PackedVector2Array = arrays[Mesh.ARRAY_VERTEX]
+	var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var seeds: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
 	var rows := {}
 	var depths := {}
@@ -79,7 +81,7 @@ func _run() -> void:
 		sky.set_shader_parameter("evening",frame[2])
 		sky.set_shader_parameter("weather",frame[3])
 		await _capture(frame[0])
-		var scroll: Vector2 = mist.material.get_shader_parameter("scroll")
+		var scroll: Vector2 = sky.get_shader_parameter("scroll")
 		var near_shift := (sheets[1] as MeshInstance2D).position
 		var texels := landscape.canvas_transform * near_shift
 		_check(texels.is_equal_approx(texels.round()),"stable texels "+frame[0])
@@ -91,8 +93,9 @@ func _run() -> void:
 					continue
 			else:
 				_check(sheet.material.get_shader_parameter("scroll")==scroll,"mist alignment "+frame[0])
-			_check(sheet.material.get_shader_parameter("weather")==frame[3],"weather "+frame[0])
-			_check(sheet.material.get_shader_parameter("drift")==drift,"drift "+frame[0])
+			var surface: ShaderMaterial = sheet.material_override if sheet == drops else sheet.material
+			_check(surface.get_shader_parameter("weather")==frame[3],"weather "+frame[0])
+			_check(surface.get_shader_parameter("drift")==drift,"drift "+frame[0])
 		if frame[0]=="storm":
 			sky.set_shader_parameter("wind",3.69)
 			await _capture("gust")
@@ -100,7 +103,7 @@ func _run() -> void:
 			sky.set_shader_parameter("wind",10.0)
 			await process_frame
 			await process_frame
-			_check(is_equal_approx(drops.material.get_shader_parameter("wind"),3.69),"storm paused")
+			_check(is_equal_approx(drops.material_override.get_shader_parameter("wind"),3.69),"storm paused")
 			_check(is_equal_approx(sheets[1].material.get_shader_parameter("wind"),3.69),"skyline paused")
 			paused = false
 			sky.set_shader_parameter("wind",3.5)
@@ -108,7 +111,8 @@ func _run() -> void:
 	if cavern:
 		cavern.stop()
 		cavern.stream = null
-	plane.queue_free()
+	horizon.queue_free()
+	camera.queue_free()
 	await create_timer(0.25).timeout
 	print("FAILED CHECKS ",failures)
 	quit(1 if failures>0 else 0)

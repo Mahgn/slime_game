@@ -2,6 +2,7 @@ extends "res://scripts/return/tide_garden.gd"
 ## Tide gardens. Catch the swell, take a pearl to a blossom, choose a bank,
 ## then switch techniques without dropping the pearl.
 
+const TideMeshes = preload("res://scripts/return/tide_meshes.gd")
 const Scallop = preload("res://scripts/return/tide_shell.gd")
 const Lotus = preload("res://scripts/return/sun_prism.gd")
 const Bud = preload("res://scripts/return/nursery_bud.gd")
@@ -36,7 +37,6 @@ func design() -> void:
 	# Seat both ends of the slanted deck inside the rounded banks.
 	await link(-21,-73,-6.75,-58.75)
 
-	await _pace()
 	var nacre := {}
 	for p: Vector3 in [Vector3(0,0,-5), Vector3(3,0,-27), Vector3(-29,0,-51), Vector3(31,0,-76)]:
 		await _pace()
@@ -44,10 +44,10 @@ func design() -> void:
 		shell.position = p
 		add_child(shell)
 		await shell.grow(nacre,_pace)
+		await _pace()
 		_shell_bed(p)
 		shells.append(shell)
 		_contact(p,1.94)
-	await _pace()
 	for p: Vector3 in [Vector3(-6.25,0,-25), Vector3(-21.33,0,-51), Vector3(-27,0,-56.33)]:
 		await _pace()
 		var flower := Lotus.new()
@@ -56,12 +56,15 @@ func design() -> void:
 		flower.build("target")
 		flowers.append(flower)
 		_contact(p,1.33)
+	await _pace()
 	briars = StaticBody3D.new()
 	briars.position = flowers[1].position
 	briars.rotation.y = -1.01
 	add_child(briars)
 	game.Thaw.plant(briars,game.world.resin,true)
+	await _pace()
 	_bellflowers(Vector3(-28.5,0,-56.5))
+	await _pace()
 	_bellflowers(Vector3(-25.5,0,-56.4))
 	await _pace()
 	for p: Vector3 in [Vector3(-27,0,-20.3),Vector3(-27,0,-17.5),Vector3(23.1,0,-76),Vector3(20.3,0,-76)]:
@@ -72,18 +75,23 @@ func design() -> void:
 		bud.build(self,null)
 		shoots.append(bud)
 	for i in [0,2]:
+		await _pace()
 		Bud.inlay(self,shoots[i].position,shoots[i+1].position,Color("d4b8ff"))
 
 	# Acid unfolds a single leaf over the channel.
+	await _pace()
 	leaf = Lily.new()
 	leaf.position = LEAF
 	add_child(leaf)
 	leaf.build(2)
 	leaf.bud.collision_layer = 0
+	await _pace()
 	_post = target(LEAF)
 	_arrow(Vector3(8.1,0.04,-51),Vector3.RIGHT)
 	_arrow(Vector3(18.9,0.04,-51),Vector3.LEFT)
+	await _pace()
 	secret(Vector3(-27,0,1))
+	await _pace()
 	secret(Vector3(-27,0,-77))
 
 
@@ -93,6 +101,10 @@ func populate() -> void:
 	super.populate()
 
 func muster() -> void:
+	# Spread the first crab's five immutable plates across build slices.
+	for i in TideMeshes.SCUTE_COUNT:
+		await _pace()
+		TideMeshes.scute(i)
 	await _pace()
 	guards.append(spawn(Vector3(0,0,-0.83),2))
 	await _pace()

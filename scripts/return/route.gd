@@ -36,14 +36,28 @@ var hops: Array[PackedVector3Array] = []
 var hop_time := 0.0
 var landed := 0
 var unlocked := 0
+const Opening = preload("res://scripts/return/opening.gd")
+const Relatives = preload("res://scripts/return/grove_family.gd")
+var opening: Opening
+var relatives: Relatives
+var gloom := 0.0
+var journey := preload("res://scripts/return/journey.gd").new()
 var _bank: Crossing
 var _sentry: Bug
 
-func build() -> void:
+func build(solo := false) -> void:
+	if not solo:
+		opening = Opening.new()
+		relatives = Relatives.new()
+		add_child(opening)
+		add_child(relatives)
+	add_child(journey)
 	_garden(Islands.new(),BANK,true)
 	_garden(BellGarden.new(),GLADE,false)
 	_garden(SunGarden.new(),SUN,false)
-	_garden(ThunderIsle.new(),COURT,false)
+	var summit := ThunderIsle.new()
+	summit.lookout = solo
+	_garden(summit,COURT,false)
 	gardens.back().halo(Vector3(-7.3,0.65,-7.5),Color(1.0,0.62,0.32,0.74),10.6)
 	_link(-2.0,-9.7,BANK.z+7.65)
 	_link(GLADE.x,BANK.z-15.6,GLADE.z+9.0)
@@ -75,7 +89,9 @@ func _link(x: float,south: float,north: float,shore: Node3D = null) -> void:
 
 # Finish the next skyline while it is still beyond the camera. The distant
 # shore can be seen through the arch, but has no physics, actors or updates.
-const SLICE_USEC := 1550
+const PROP_SLICE_USEC := 650
+const SHORE_SLICE_USEC := 350
+const NURSERY_SLICE_USEC := 1050
 var _pending: EchoGarden
 var _exit_link: SkyBridge
 var _prepared := false
@@ -97,7 +113,7 @@ func _stage_props(game,scene: Script) -> void:
 		_discard_props()
 	if _ahead and not _props_deadline:
 		return
-	_props_deadline = Time.get_ticks_usec()+SLICE_USEC
+	_props_deadline = Time.get_ticks_usec()+PROP_SLICE_USEC
 	if _ahead:
 		resume_props.emit()
 		return
@@ -165,7 +181,13 @@ func _assemble(game,index: int,deadline: int) -> void:
 	_prepared = true
 
 func prepare_next(game,index: int) -> void:
-	var deadline := Time.get_ticks_usec()+SLICE_USEC
+	# All three gardens have a long approach. Slower machines have fewer
+	# frames to spend on it before reaching the next arch.
+	var fps := maxi(1,roundi(Engine.get_frames_per_second()))
+	var budget := clampi(roundi(SHORE_SLICE_USEC * 75.0 / fps),SHORE_SLICE_USEC,850)
+	if index == 0:
+		budget = NURSERY_SLICE_USEC
+	var deadline := Time.get_ticks_usec()+budget
 	if not _pending:
 		_assemble(game,index,deadline)
 	elif not _prepared:
@@ -209,9 +231,13 @@ func _unlock(game) -> void:
 	game.music.opening()
 	hops.clear()
 	hop_time = 0.0
-	for i in 3:
+	for i: int in game.family.size():
 		var lane := (i-1)*0.65
 		var points := PackedVector3Array([game.family[i].position])
+		if unlocked==0:
+			if opening.struck:
+				points[0] = opening.REUNION[i]
+			points[0].y = BANK.y
 		if unlocked==1:
 			# The others can still be on the lilies. Their bridge route
 			# starts at the end of the last hop, never in midair.
@@ -250,6 +276,9 @@ func _arrive(game,at: Vector3) -> void:
 	game.fx.burst(game.player.position+game.OFFSET,game.TEAL,0.75)
 
 func advance(game,dt: float) -> void:
+	journey.advance(game,dt)
+	if unlocked<=1 and not game.hunt:
+		opening.advance(game,dt)
 	for link in bridges:
 		link.advance(dt,game.player)
 	if sun:
@@ -262,6 +291,8 @@ func advance(game,dt: float) -> void:
 	var p: Vector3 = game.player.position
 	if unlocked==0:
 		if p.x<1.6 and p.z<0.0 and absf(p.y-BANK.y)<0.05 and game.acid:
+			if not game.hunt:
+				opening.reunite(game)
 			game.checkpoint = Vector3(-2.2,2.94,-6.8)
 			game.path = _bank
 			_bank.process_mode = PROCESS_MODE_INHERIT
@@ -304,7 +335,7 @@ func advance(game,dt: float) -> void:
 			_arrive(game,SUN+SunPath.ENTRY)
 		if landed==3:
 			sun.visit(game,p-SUN)
-			if sun.together and p.z<SUN.z-50.4 and absf(p.x-SUN.x)<4.0:
+			if (sun.complete if game.hunt else sun.together) and p.z<SUN.z-50.4 and absf(p.x-SUN.x)<4.0:
 				game.checkpoint = SUN+Vector3(0,0.04,-51)
 				open_zone(game,0)
 				_unlock(game)
@@ -313,7 +344,7 @@ func advance(game,dt: float) -> void:
 		var local := p-zone.position
 		if landed!=unlocked and local.z<7.5:
 			_arrive(game,zone.position+EchoGarden.ENTRY)
-		if landed==unlocked and zone.flight>=1 and local.z< -79 and absf(local.x)<4:
+		if landed==unlocked and (zone.complete if game.hunt else zone.flight>=1) and local.z< -79 and absf(local.x)<4:
 			game.checkpoint = zone.position+Vector3(0,0.04,-79.2)
 			if unlocked<FINAL-1:
 				open_zone(game,unlocked-3)
@@ -332,15 +363,22 @@ func advance(game,dt: float) -> void:
 		zones.back().last_shore = -1
 
 func follow(game,dt: float) -> bool:
+	if unlocked==0:
+		if not game.hunt:
+			opening.follow(game,dt)
+		return true
 	if unlocked==2 and game.path and not game.path.gathered():
 		game.path.follow(game,dt)
 		return true
 	if not hops.is_empty():
+		if not game.hunt and unlocked==1 and hop_time==0.0 and opening.greet(game,dt):
+			return true
 		hop_time += dt
 		var done := true
 		for i in 3:
 			var points := hops[i]
-			var t := clampf((hop_time-0.18*i)/HOP,0,points.size()-1)
+			var duration := 0.40 if unlocked==1 else HOP
+			var t := clampf((hop_time-0.18*i)/duration,0,points.size()-1)
 			var n := floori(t)
 			done = done and n==points.size()-1
 			game.family_hop(i,points[n],points[mini(n+1,points.size()-1)],t-n,dt)
@@ -354,14 +392,15 @@ func follow(game,dt: float) -> bool:
 		sun.follow(game,dt)
 		return true
 	if unlocked==2:
-		for i in 3:
-			game.family_hop(i,GLADE+SEATS[i],GLADE+SEATS[i],0.0,dt)
+		relatives.follow(game,dt)
 		return true
 	return false
 
 func atmosphere(game) -> void:
+	journey.frame(game)
 	var z: float = -game.target.z
 	var dusk := smoothstep(7.0,18.0,z)
+	dusk = lerpf(dusk,1.0,opening.gloom if opening else gloom)
 	var grove := smoothstep(35.0,47.0,z)
 	var sunlit := smoothstep(58.0,70.0,z)
 	var violet := smoothstep(126.0,138.0,z)

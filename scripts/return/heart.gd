@@ -39,6 +39,7 @@ var distance := 0.0
 var breath: AudioStreamPlayer
 var west := StormLily.new()
 var east := StormLily.new()
+var _solo := false
 var help_time := 0.0
 const Lightning = preload("res://scripts/return/lightning.gd")
 var bolt := Lightning.new()
@@ -51,6 +52,7 @@ var bolts_left := 0
 var threatened := false
 
 func build(game,pace := Callable()) -> void:
+	_solo = game.hunt
 	bulb.collision_layer = 4
 	add_child(bulb)
 	game._hitbox(bulb,CONTACT,3.8)
@@ -90,17 +92,20 @@ func _marker(ring: MeshInstance3D, material: ShaderMaterial) -> void:
 	add_child(ring)
 
 func sprout(game,target: Node) -> bool:
-	if life!=2 or target!=west.bud or west.bud.collision_layer==0:
+	if life!=2 and not (_solo and life==1):
 		return false
-	west.bloom()
-	game.music.bloom(1)
+	var pad := west if life==2 else east
+	if target!=pad.bud or pad.bud.collision_layer==0:
+		return false
+	pad.bloom()
+	game.music.bloom(HEALTH-life)
 	return true
 
 func _prepare_leaf() -> void:
 	if life==2 and (not west.visible or west.closing):
 		west.grow(true)
 	if life==1 and (not east.visible or east.closing):
-		east.grow(false)
+		east.grow(_solo)
 		help_time = 0.0
 
 func focus(p: Vector3) -> Vector3:
@@ -222,7 +227,7 @@ func advance(game,dt: float) -> void:
 	bolt.advance(dt)
 	echo_bolt.advance(dt)
 	flash = maxf(0.0,flash-dt*2.5)
-	if life==1 and help_time<2*HOP:
+	if not _solo and life==1 and help_time<2*HOP:
 		help_time += dt
 		if help_time>=HOP and help_time-dt<HOP:
 			east.bloom()
@@ -282,7 +287,8 @@ func advance(game,dt: float) -> void:
 				var angle := elapsed*13.8
 				game.fx.burst(position+Vector3(cos(angle),0.36,sin(angle))*elapsed*2.9,game.WARM,0.70)
 	var charge := clampf(elapsed/WIND,0,1) if phase==Phase.CHARGE else 0.0
-	var healed := smoothstep(0.0,0.67,elapsed) if life==0 else 0.0
+	# The three lights reach the heart between 0.75 and 0.99 seconds.
+	var healed := smoothstep(0.52,1.08,elapsed) if life==0 else 0.0
 	opened = move_toward(opened,1.0 if phase in [Phase.OPEN,Phase.BLOOM] else 0.0,dt*4.25)
 	flower.set_focus(game.player.position+game.OFFSET)
 	var waiting := phase==Phase.BUD and life==HEALTH and p.z<=COURT_EDGE

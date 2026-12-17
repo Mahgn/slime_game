@@ -15,6 +15,8 @@ const GOLD := Color("ffdf76")
 const PEARL := Color("fffbd3")
 const ICE := Color("8afdea")
 
+const TideMeshes := preload("res://scripts/return/tide_meshes.gd")
+
 var _kind: String
 var _crown := Node3D.new()
 var _rewind: Node3D
@@ -35,6 +37,30 @@ func build(kind: String, split := false) -> void:
 	_kind = kind
 	add_child(_crown)
 	_crown.position = CENTER
+	match kind:
+		"source":
+			_stem()
+			_flush(self)
+			_sun()
+			if split:
+				_return_arc()
+		"mirror":
+			_stem()
+			_compass(split)
+		"target":
+			_lotus()
+	_light.shader = preload("res://shaders/return/halo.gdshader")
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * (2.65 if kind == "source" else 1.95)
+	quad.material = _light
+	var halo := MeshInstance3D.new()
+	halo.mesh = quad
+	halo.position = CENTER + Vector3(0, 0.28, 0.36)
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(halo)
+
+
+func _stem() -> void:
 	# Rolled bronze edges around a glazed, waisted stem on a stone foot.
 	_turn_profile([
 		[0.44, -1.09, INK], [0.50, -1.035, Color("344361")],
@@ -48,25 +74,6 @@ func build(kind: String, split := false) -> void:
 		[0.25, -0.39, BRONZE], [0.252, -0.36, INK],
 		[0.31, -0.315, PATINA], [0.368, -0.275, JADE], [0.39, -0.24, PATINA],
 		[0.33, -0.21, INK], [0.12, -0.17, BRASS], [0.0, -0.06, GOLD]], 0.008)
-	match kind:
-		"source":
-			_flush(self)
-			_sun()
-			if split:
-				_return_arc()
-		"mirror":
-			_compass(split)
-		"target":
-			_lotus()
-	_light.shader = preload("res://shaders/return/halo.gdshader")
-	var quad := QuadMesh.new()
-	quad.size = Vector2.ONE * (2.65 if kind == "source" else 1.95)
-	quad.material = _light
-	var halo := MeshInstance3D.new()
-	halo.mesh = quad
-	halo.position = CENTER + Vector3(0, 0.28, 0.36)
-	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(halo)
 
 
 func pose(dt: float, direction: int, powered: bool, locked: bool, can_reset := false) -> void:
@@ -185,23 +192,33 @@ func _needle(tip: float, shoulder: float, width: float, light: Color,
 
 
 func _lotus() -> void:
+	var meshes := TideMeshes.lotus(_build_lotus_meshes)
+	_mount(self, meshes[0])
+	_mount(_crown, meshes[1], _glass)
+	_mount(self, meshes[2], _glass)
+
+
+func _build_lotus_meshes() -> Array[ArrayMesh]:
+	var meshes: Array[ArrayMesh] = []
+	_stem()
 	_turn_profile([
 		[0.22, -0.22, INK], [0.262, -0.172, PATINA], [0.271, -0.148, JADE],
 		[0.252, -0.133, BRASS], [0.234, -0.121, GOLD], [0.20, -0.136, BRONZE],
 		[0.0, -0.125, INK]], 0.018, 32)
-	_flush(self)
+	meshes.append(_surface())
 	for i in 8:
 		_petal(i * TAU / 8.0 + 0.31, -0.29, 0.745 + 0.025 * sin(i * 2.3),
 				0.74 + 0.088 * sin(i * 4.1), 0.268, -0.116, INK, Color("438ed0"), ICE)
 	for i in 5:
 		_petal(i * TAU / 5.0, -0.21, 0.51, 0.86, 0.224, -0.055, JADE, ICE, PEARL)
-	_flush(_crown, _glass)
+	meshes.append(_surface())
 	_turn_profile([
 		[0.0, -0.22, INK], [0.18, -0.07, PATINA], [0.23, 0.025, JADE],
 		[0.235, 0.12, Color("60dec9")], [0.204, 0.22, ICE],
 		[BUD_RADIUS, 0.33, PEARL], [0.05, 0.41, Color("fff3ac")],
 		[0.0, 0.48, Color("fff3ac")]], 0.024, 24)
-	_flush(self, _glass)
+	meshes.append(_surface())
+	return meshes
 
 
 func _petal(a: float, y: float, reach: float, height: float, width: float,
@@ -248,6 +265,10 @@ func _point(p: Vector3, c: Color, row: int, col: int, width: int) -> void:
 
 
 func _flush(parent: Node3D, mat := StandardMaterial3D.new()) -> void:
+	_mount(parent, _surface(), mat)
+
+
+func _surface() -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _points
@@ -255,16 +276,24 @@ func _flush(parent: Node3D, mat := StandardMaterial3D.new()) -> void:
 	arrays[Mesh.ARRAY_INDEX] = _indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_points.clear()
+	_colors.clear()
+	_indices.clear()
+	return mesh
+
+
+func _mount(parent: Node3D, mesh: ArrayMesh, mat := StandardMaterial3D.new()) -> void:
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mesh.surface_set_material(0, mat)
 	var part := MeshInstance3D.new()
+	if _kind == "target":
+		# Each flower changes colour independently, including on the same dial.
+		part.material_override = mat
+	else:
+		mesh.surface_set_material(0, mat)
 	part.mesh = mesh
 	if parent == self:
 		part.position = CENTER
 	parent.add_child(part)
-	_points.clear()
-	_colors.clear()
-	_indices.clear()

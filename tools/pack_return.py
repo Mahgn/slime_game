@@ -11,7 +11,7 @@ from datetime import datetime
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "output" / "return_frame_2026_12_15"
+OUT = ROOT / "output" / "return_encounters_2026_12_17"
 PLAY = OUT / "play"
 EXE = "AboveClouds.exe"
 LICENSE = "assets/ash-vault/FONT-LICENSE.txt"
@@ -42,7 +42,7 @@ def prepare(source):
     for folder in ("scripts/return", "shaders/return", "assets/audio", "assets/return"):
         shutil.copytree(ROOT / folder, source / folder, ignore=shutil.ignore_patterns(".godot", "lantern.glb*"))
     for name in (
-        MAIN, "scenes/return/ascent.tscn",
+        MAIN, "scenes/return/hunt.tscn",
         "scripts/settings/game_settings.gd",
         "assets/ash-vault/CormorantGaramond.ttf",
         LICENSE,
@@ -53,7 +53,7 @@ def prepare(source):
         for suffix in (".uid", ".import"):
             if (ROOT / (name + suffix)).is_file():
                 shutil.copyfile(ROOT / (name + suffix), source / (name + suffix))
-    for name in (MAIN, "scenes/return/ascent.tscn", "scripts/return/ascent.gd"):
+    for name in (MAIN, "scenes/return/hunt.tscn", "scripts/return/ascent.gd"):
         if not (source / name).is_file():
             raise FileNotFoundError(name)
     (source / "project.godot").write_text(project_config(), encoding="utf-8")

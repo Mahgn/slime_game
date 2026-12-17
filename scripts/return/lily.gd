@@ -7,6 +7,10 @@ const UP := Vector3.UP
 const NECTAR := Color("d2ff48")
 const AMBER := Color("ffaf32")
 
+# The gardens reuse a fixed set of shapes. Only their nodes move and bloom.
+static var _petal_meshes: Dictionary[bool, ArrayMesh] = {}
+static var _pad_meshes: Dictionary[Vector3, ArrayMesh] = {}
+
 var bud := StaticBody3D.new()
 var platform := StaticBody3D.new()
 var opened := false
@@ -154,6 +158,8 @@ static func _vertex(st: SurfaceTool, p: Vector3, color: Color) -> void:
 
 
 static func petal(outer: bool) -> ArrayMesh:
+	if _petal_meshes.has(outer):
+		return _petal_meshes[outer]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_normal(UP)
@@ -191,10 +197,14 @@ static func petal(outer: bool) -> ArrayMesh:
 					_vertex(st,ring[n-1],ink[n-1])
 			ring.append(point)
 			ink.append(col)
-	return _surface(st, false)
+	_petal_meshes[outer] = _surface(st, false)
+	return _petal_meshes[outer]
 
 
 static func pad(radius := RADIUS, phase := 0.0, ferry := false) -> ArrayMesh:
+	var key := Vector3(radius, phase, 1.0 if ferry else 0.0)
+	if _pad_meshes.has(key):
+		return _pad_meshes[key]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_normal(UP)
@@ -256,7 +266,8 @@ static func pad(radius := RADIUS, phase := 0.0, ferry := false) -> ArrayMesh:
 	_dew(st, ring[135 * stride + 5], 0.077)
 	_dew(st, ring[139 * stride + 5], 0.038)
 	_dew(st, ring[43 * stride + 5], 0.052)
-	return _surface(st, true)
+	_pad_meshes[key] = _surface(st, true)
+	return _pad_meshes[key]
 
 
 static func _rosette(st: SurfaceTool, root: Vector3, size: float, phase: float) -> void:

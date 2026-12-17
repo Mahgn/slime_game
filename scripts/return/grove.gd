@@ -4,6 +4,7 @@ extends Node3D
 const Bell = preload("res://scripts/return/wind_bell.gd")
 const Lily = preload("res://scripts/return/lily.gd")
 const Bug = preload("res://scripts/return/beetle_enemy.gd")
+const GuardPost = preload("res://scripts/return/guard_post.gd")
 const ENTRY := Vector3(0,0.04,6.65)
 const BELLS := [Vector3(0,0,-1),Vector3(-23,0,-1),Vector3(23,0,-1)]
 const LEAVES := [Vector3(-9.85,0,0),Vector3(-13.2,0,0),Vector3(9.85,0,1.6),Vector3(13.2,0,-1.6)]
@@ -16,6 +17,8 @@ var cover: StaticBody3D
 var bells: Array[Bell] = []
 var bodies: Array[StaticBody3D] = []
 var lilies: Array[Lily] = []
+var _buds: Node3D
+var _post: GuardPost
 var tuned := [false,false,false]
 var opened := [0.0,0.0,0.0]
 var active := -1
@@ -53,25 +56,42 @@ func build(game,pace := Callable()) -> void:
 	wave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	wave.hide()
 
-func _open_forks(game) -> void:
+	# Stage the two branches with the bells. Keep their hitboxes and actors
+	# asleep until the first bell actually rings.
+	_post = GuardPost.new()
+	add_child(_post)
+	_buds = Node3D.new()
+	_buds.process_mode = PROCESS_MODE_DISABLED
+	_buds.hide()
+	add_child(_buds)
 	for i in LEAVES.size():
+		if pace.is_valid():
+			await pace.call()
 		var lily := Lily.new()
 		lily.position = LEAVES[i]
-		add_child(lily)
+		_buds.add_child(lily)
 		lily.build(i)
-		lilies.append(lily)
+	if pace.is_valid():
+		await pace.call()
+	_post.station(game,position+Vector3(-21,0,2.65),Bug.Role.BRIDGE)
+	if pace.is_valid():
+		await pace.call()
+	_post.station(game,position+Vector3(-20.6,0,-3.75),Bug.Role.TERRACE)
+
+func _open_forks(game) -> void:
+	_buds.process_mode = PROCESS_MODE_INHERIT
+	_buds.show()
+	for i in LEAVES.size():
+		lilies.append(_buds.get_child(i))
 		game.fx.burst(position+LEAVES[i]+game.OFFSET,game.WARM,0.54)
 	# Both flanks stay open. The first shot to reach the roots, from either
 	# side, is absorbed by cover rather than continuing through to the target.
 	game._gate(position+Vector3(-19,0,-0.36),true,true)
 	cover = game.gates.back()
 	cover.rotation.y -= 0.21
-	game._bug(position+Vector3(-21,0,2.65),Bug.Role.BRIDGE)
-	guards.append(game.bugs.back())
-	game._bug(position+Vector3(-20.6,0,-3.75),Bug.Role.TERRACE)
-	guards.append(game.bugs.back())
+	guards.append_array(_post.waiting)
+	_post.activate(game)
 	for guard in guards:
-		guard.sentry = true
 		guard.dir = Vector3.RIGHT
 
 func complete() -> bool:
@@ -150,8 +170,10 @@ func advance(game,dt: float) -> void:
 			game._sound("gust",-4)
 		elif phase==Phase.WAVE and radius>=distance:
 			if gap.y<0.23:
+				var family_here: bool = not game.hunt and active==0 and game.route and game.route.unlocked==2 and game.path and game.path.gathered() and game.route.hops.is_empty()
+				var shielded: bool = game.invulnerable<=0 and family_here and game.route.relatives.protect(game)
 				retry()
-				if game.invulnerable<=0:
+				if game.invulnerable<=0 and not shielded:
 					var direction := gap.slide(Vector3.UP).normalized()
 					game.fx.splat(game.player.position+game.OFFSET,direction,true,true)
 					game.take_hit(direction)

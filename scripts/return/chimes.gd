@@ -54,6 +54,10 @@ var _target_gain := 1.0
 var _home := false
 var _hero: Node3D
 var _sanctuary := false
+var whale_gain := 1.0:
+	set(value):
+		whale_gain = value
+		_update_decks()
 
 
 func follow(hero: Node3D, sanctuary: bool) -> void:
@@ -138,9 +142,15 @@ func _process(delta: float) -> void:
 	if _accent >= 0:
 		_mix_accent(delta)
 	_fade = minf(1.0, _fade + delta / FADE_SECONDS)
+	_update_decks()
+
+
+func _update_decks() -> void:
 	var gain := MUSIC_GAIN
-	if _accent >= 0:
-		gain *= lerpf(1.0, _duck, _effects_level())
+	# Keep the stronger attenuation, even during a crossfade. Muting effects
+	# also lifts their attenuation without changing the saved music setting.
+	if _accent >= 0 or whale_gain < 1.0:
+		gain *= lerpf(1.0, minf(_duck, whale_gain), _effects_level())
 	_front.volume_linear = gain * sin(_fade * PI * 0.5)
 	if _tail.stream:
 		if _fade == 1.0:

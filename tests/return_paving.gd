@@ -18,7 +18,6 @@ func _mesh(island) -> Array:
 	island.add_child(island.motes)
 	island.rng.seed = 1917
 	island.cut.seed = 5773
-	island.geo.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if island is Sun:
 		var center := Vector2(25, -48)
 		var half := Vector2(10, 9)
@@ -26,7 +25,7 @@ func _mesh(island) -> Array:
 		await island._paving(rim, center, half, Color("c48c6a"))
 	else:
 		island._bell_paving(Shore.trace(Shore.CHIME), 0, 9, Color("41897f"))
-	var arrays: Array = island.geo.commit_to_arrays()
+	var arrays: Array = island.geo.arrays()
 	island.free()
 	return arrays
 

@@ -1,5 +1,7 @@
 extends "res://scripts/return/islands.gd"
-## The old rose court. One solid floor from the first stone to the far arch.
+## The old rose court. One solid floor from the first stone to the far edge.
+
+var lookout := false
 
 func _lighting() -> void:
 	super._lighting()
@@ -23,14 +25,18 @@ func _first_garden() -> void:
 		var depth := 9.18 if sin(a) < 0 else 7.72
 		rim.append(Vector2(7.55 * cos(a), depth * sin(a)))
 	_solid(rim,0)
-	_bed(rim, Vector2.ZERO, 0, true)
+	var bed := _prepare_bed(rim, Vector2.ZERO, 0, true)
 	_rosette(rim)
+	bed.call()
 	_reserve(Vector3(0,0,7.72),1.85)
 	_hanging_garden(rim)
 	_contact(Vector3.ZERO, 1.66)
-	_arch(Vector3(0, 0, -6.8))
-	_tree(Vector3(-3.64, 0, -7.02), 0.93)
-	_tree(Vector3(3.92, 0, -6.68), 1.12, false)
+	if lookout:
+		_tree(Vector3(4.48, 0, -6.68), 0.94, false)
+	else:
+		_arch(Vector3(0, 0, -6.8))
+		_tree(Vector3(-3.64, 0, -7.02), 0.93)
+		_tree(Vector3(3.92, 0, -6.68), 1.12, false)
 	# Leave room for a full dodge around the flower and roots inside the rim.
 	_tree(Vector3(-6.99, 0, -0.75), 0.82, false)
 	_tree(Vector3(6.65, 0, -2.35), 0.96)

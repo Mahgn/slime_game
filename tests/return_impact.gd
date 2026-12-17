@@ -38,6 +38,10 @@ func _run() -> void:
 	if game.get("player") == null:
 		quit(2)
 		return
+	# Let the garden's opening finish before listening for combat. Its petals
+	# and thunder use the same audio players as hits and misses.
+	await _ticks(260)
+	_check(game.route.opening.struck, "the opening storm precedes the duel")
 	game.child_entered_tree.connect(_record)
 	_check(game.CONTACT_SOUNDS.values().all(func(sample):
 		return sample.resource_path.begins_with("res://assets/return/contact/") and sample.get_length() > 0

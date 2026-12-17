@@ -40,22 +40,35 @@ func _test() -> void:
 
 
 func _check_geodes(zone: Node3D) -> void:
-	var stones := zone.get_node_or_null("Geodes") as MeshInstance3D
-	var motes := zone.get_node_or_null("Glints") as MeshInstance3D
-	if not check(stones and motes and stones.mesh.get_surface_count() == 1, "batched crystal garden"):
+	var stone := zone.masonry.get(&"geodes") as ShaderMaterial
+	var glint := zone.masonry.get(&"glints") as ShaderMaterial
+	if not check(stone and glint, "shared crystal materials"):
 		return
-	var stone := stones.get_active_material(0) as ShaderMaterial
-	var glint := motes.get_active_material(0) as ShaderMaterial
 	var clock: float = stone.get_shader_parameter("wind")
 	check(clock > 0.0 and glint.get_shader_parameter("wind") == clock, "shared glint clock")
 	check(stone.get_shader_parameter("hero") == game.player.position + game.OFFSET, "crystal focus follows slime")
 
-	var data := stones.mesh.surface_get_arrays(0)
+	var groups := {}
+	for bank in zone.bank_rims.size():
+		var stones := zone.get_node_or_null("Geodes%d" % bank) as MeshInstance3D
+		var motes := zone.get_node_or_null("Glints%d" % bank) as MeshInstance3D
+		if not check(stones and motes and stones.mesh.get_surface_count() == 1
+				and motes.mesh.get_surface_count() == 1 and stones.get_active_material(0) == stone
+				and motes.get_active_material(0) == glint, "batched crystals on bank %d" % bank):
+			return
+		_check_facets(stones.mesh.surface_get_arrays(0), zone.bank_rims[bank], groups)
+	check(groups.size() == 20, "upright faces in all 20 clusters")
+
+
+func _check_facets(data: Array, rim: PackedVector2Array, groups: Dictionary) -> void:
 	var points: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
 	var uv: PackedVector2Array = data[Mesh.ARRAY_TEX_UV]
 	var anchors: PackedVector2Array = data[Mesh.ARRAY_TEX_UV2]
-	var groups := {}
 	for i in range(0, points.size(), 3):
+		if i == 0 or anchors[i] != anchors[i-3]:
+			if not Geometry2D.is_point_in_polygon(anchors[i], rim):
+				check(false, "crystal batched on a different bank at %s" % anchors[i])
+				return
 		var normal := (points[i+1] - points[i]).cross(points[i+2] - points[i])
 		var valid := normal.length_squared() > 0.0
 		# Caps have constant U. On each side triangle the same-U edge rises.
@@ -68,4 +81,3 @@ func _check_geodes(zone: Node3D) -> void:
 			check(false, "inverted crystal facet at %s, vertex %d" % [anchors[i], i])
 			return
 		groups[anchors[i]] = true
-	check(groups.size() == 20, "upright faces in all 20 clusters")

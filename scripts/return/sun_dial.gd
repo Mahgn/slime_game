@@ -28,13 +28,13 @@ var source: StaticBody3D
 var power: Array[bool] = []
 var rays: Array[MeshInstance3D] = []
 var _initial: Array[int] = []
-var guide := TurnGuide.new()
+var guide: TurnGuide
 var _settle := 0.0
 var _split := -1
 var _emission: int
 var _age := 0.0
 
-func build(game,index: int) -> void:
+func build(game,index: int,pace := Callable()) -> void:
 	var layout: Dictionary = LAYOUTS[index]
 	_emission = layout.emission
 	_split = layout.get("split",-1)
@@ -42,12 +42,19 @@ func build(game,index: int) -> void:
 	_initial.assign(layout.aim)
 	directions.assign(layout.aim)
 	for i in layout.mirrors.size():
+		if pace.is_valid():
+			await pace.call()
 		mirrors.append(_piece(game, "mirror", layout.mirrors[i], i==_split))
 		power.append(false)
+	guide = TurnGuide.new()
 	add_child(guide)
 	for at in layout.flowers:
+		if pace.is_valid():
+			await pace.call()
 		flowers.append(_piece(game, "target", at))
 		lit.append(false)
+	if pace.is_valid():
+		await pace.call()
 	for i in mirrors.size()+1+int(_split>=0):
 		_make_ray()
 	_trace(game)

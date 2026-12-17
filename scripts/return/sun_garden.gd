@@ -107,8 +107,7 @@ func _first_garden() -> void:
 
 func _finish_bank() -> void:
 	_finish(geo, false)
-	geo.clear()
-	geo.begin(Mesh.PRIMITIVE_TRIANGLES)
+	await _pace()
 
 
 func _moth_bank() -> void:
@@ -124,11 +123,12 @@ func _moth_bank() -> void:
 		-4.39,-22.63, -5.23,-21.95, -8,-22.24])
 	var high := Geometry2D.intersect_polygons(rim, ridge)[0]
 	_solid(rim, 0)
-	_bed(rim, center, 0, true)
+	var bed := _prepare_bed(rim, center, 0, true)
 	_paving(Geometry2D.clip_polygons(rim, ridge)[0], center, half, Color("8a81b8"))
 	_stone_floor(high, PERCH_HEIGHT, "Perch")
 	garden.leaves.bed(high, Vector2(-3.64,-25.4), PERCH_HEIGHT)
 	_paving(high, Vector2(-4,-26.5), Vector2(3.2,5.1), Color("89bfa6"), PERCH_HEIGHT)
+	bed.call()
 	_rock_face(high)
 	for i in rim.size():
 		_cliff(rim[i - 1], rim[i], center, ridge)
@@ -172,8 +172,9 @@ func _terrace(center: Vector2, half: Vector2, tint: Color, docks: String,
 		arcs: Vector4i, ferry_side := "") -> void:
 	var rim := Shore.bank(center, half, docks, arcs, ferry_side, global_position)
 	_solid(rim, 0)
-	_bed(rim, center, 0, true)
+	var bed := _prepare_bed(rim, center, 0, true)
 	await _paving(rim, center, half, tint)
+	bed.call()
 	for i in rim.size():
 		await _pace()
 		_cliff(rim[i - 1], rim[i], center)

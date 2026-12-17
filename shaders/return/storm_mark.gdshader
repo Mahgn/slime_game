@@ -14,6 +14,9 @@ void fragment() {
 	// The outer seam stays on the hit radius. Six petals fold inward.
 	vec2 p = (UV - 0.5) * 2.4;
 	float r = length(p);
+	if (r > 1.06) {
+		discard;
+	}
 	float a = atan(p.y,p.x + 0.00001);
 	float t = clamp(charge,0.0,1.0);
 	float rim = 1.0-smoothstep(0.012,0.052,abs(1.0-r));

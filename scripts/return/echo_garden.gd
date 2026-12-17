@@ -38,6 +38,7 @@ func populate() -> void:
 func tick(_dt: float,_p: Vector3) -> void: pass
 func hint(_p: Vector3) -> Array: return []
 func spikes(_at: Vector3,_dir: Vector3) -> void: pass
+func thorn_lane(_at: Vector3,_dir: Vector3,_span: float,_warning: bool) -> void: pass
 func splash(_at: Vector3) -> void: pass
 func retry() -> void: pass
 
@@ -49,7 +50,7 @@ func _first_garden() -> void:
 	rng.seed = hash(position)
 	await design()
 	await _pace()
-	_arch(Vector3(0,0,-81.55))
+	await _arch(Vector3(0,0,-81.55))
 	await _pace()
 	for i in seeds.size():
 		var socket := Vector3(-2.15 if i==0 else 2.15,1.91,-81.03)
@@ -60,6 +61,9 @@ func _first_garden() -> void:
 		gleam.position = Vector3.ZERO
 		token.hide()
 		_tokens.append(token)
+	if game.hunt:
+		return
+	await _pace()
 	ferry = Node3D.new()
 	add_child(ferry)
 	# The flower and notch face away from the three seats across the blade.
@@ -79,7 +83,8 @@ func terrace(x: float,z: float,w: float,d: float,tint: Color,
 	# Upload the paving a bank at a time. This also lets the renderer cull
 	# the far banks instead of drawing the whole garden as one surface.
 	await _pace()
-	_finish_bank()
+	await _finish_bank()
+	await _pace()
 	shores.append(Geometry2D.offset_polygon(bank_rims.back(),-0.74)[0])
 	refuges.append((safe if safe.is_finite() else Vector3(x,0,z))+UP*0.04)
 

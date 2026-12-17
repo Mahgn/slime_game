@@ -74,19 +74,38 @@ class Sprig extends "res://scripts/return/garden.gd":
 		flower.set_shader_parameter("opened",opened)
 		halo.visible = full and t>0.82
 
+	func revive(i: int, size: float, opened: float, wilt: float) -> void:
+		pose(1.6,i,true)
+		scale *= size
+		head.rotation.x = 0.26+0.97*wilt
+		head.rotation.z = -0.14-0.31*wilt
+		flower.set_shader_parameter("opened",opened)
+		flower.set_shader_parameter("wilt",wilt)
+		halo.visible = opened>0.38
 
-func bloom(game) -> void:
+
+static func petal_form() -> ArrayMesh:
 	var source := Flower.new()
 	source.build()
-	# Only the petal mesh is needed. Each plant has its own opening time and
-	# halo, while the two vertex poses are generated just once.
-	var form: ArrayMesh = source.get_child(0).mesh
+	var form := source.petal_mesh
 	source.free()
+	return form
+
+static func foliage() -> StandardMaterial3D:
 	var leaves := StandardMaterial3D.new()
 	leaves.vertex_color_use_as_albedo = true
 	leaves.vertex_color_is_srgb = true
 	leaves.cull_mode = BaseMaterial3D.CULL_DISABLED
 	leaves.roughness = 0.95
+	return leaves
+
+func bloom(game) -> void:
+	# Reuse both poses from the guardian. Each sprig has its own material.
+	var form: ArrayMesh = game.heart.flower.petal_mesh if game.heart else null
+	if not form:
+		# Standalone scenes can end without the guardian.
+		form = petal_form()
+	var leaves := foliage()
 	# Plant in pairs from the outside in, centring a lone last bud.
 	var count: int = game.skills.found
 	_first = SITES.size()-count-count%2
@@ -103,7 +122,7 @@ func bloom(game) -> void:
 		return
 	_view = game.eye.global_basis
 	_dust.transform_format = MultiMesh.TRANSFORM_3D
-	_dust.mesh = _firefly()
+	_dust.mesh = firefly()
 	_dust.instance_count = POLLEN*SITES.size()
 	var swarm := MultiMeshInstance3D.new()
 	swarm.multimesh = _dust
@@ -152,15 +171,15 @@ func advance(dt: float) -> void:
 			_dust.set_instance_transform(id,Transform3D(basis,at))
 
 
-func _firefly() -> ArrayMesh:
+static func firefly(tint := Color(1.0,0.64,0.15)) -> ArrayMesh:
 	# A pinprick of light and a translucent amber fringe in the same batch.
 	var points := SurfaceTool.new()
 	points.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in 12:
 		var a := Vector3.RIGHT.rotated(Vector3.BACK,TAU*i/12)
 		var b := Vector3.RIGHT.rotated(Vector3.BACK,TAU*(i+1)/12)
-		var inner := Color("ffed8e")
-		var outer := Color(1.0,0.55,0.11,0)
+		var inner := tint.lerp(Color.WHITE,0.53)
+		var outer := Color(tint,0.0)
 		points.set_color(Color("ffffed"))
 		points.add_vertex(Vector3.ZERO)
 		points.set_color(inner)

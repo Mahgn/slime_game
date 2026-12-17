@@ -6,10 +6,11 @@ const Art := preload("res://scripts/return/menu_art.gd")
 const Chimes := preload("res://scripts/return/chimes.gd")
 const Settings := preload("res://scripts/settings/game_settings.gd")
 const DISPLAY := preload("res://assets/ash-vault/CormorantGaramond.ttf")
-const FIRST := "res://scenes/return/ascent.tscn"
+const FIRST := "res://scenes/return/hunt.tscn"
 const TITLE := "res://scenes/return/title.tscn"
 const PAPER := Color("fff5df")
 const GOLD := Color("ffd58c")
+const FRAME_LIMIT := 75
 const BUSES := [&"Master", &"Ambience", &"Effects"]
 
 var in_game := false
@@ -24,6 +25,7 @@ var content := Control.new()
 var items: Array[Control] = []
 var sliders: Array[HSlider] = []
 var mode: Button
+var frequency: Button
 var hints: Button
 var error: Label
 var marker: Art
@@ -40,7 +42,24 @@ static func prepare_profile() -> Settings:
 		if ProjectSettings.get_setting("application/config/custom_user_dir_name") != "slime_return_garden":
 			service.load_settings("user://garden_settings.cfg")
 		service.set_meta(&"garden_profile", true)
+		service.changed.connect(_sync_frequency.bind(service))
+		_sync_frequency(service)
 	return service
+
+static func _sync_frequency(service: Settings) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	# Keep launch overrides intact when the player switches back to the screen.
+	const PREVIOUS := &"garden_previous_display"
+	if service.limit_frames and not service.has_meta(PREVIOUS):
+		service.set_meta(PREVIOUS, Vector2i(Engine.max_fps, DisplayServer.window_get_vsync_mode()))
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		Engine.max_fps = FRAME_LIMIT
+	elif not service.limit_frames and service.has_meta(PREVIOUS):
+		var previous: Vector2i = service.get_meta(PREVIOUS)
+		Engine.max_fps = previous.x
+		DisplayServer.window_set_vsync_mode(previous.y as DisplayServer.VSyncMode)
+		service.remove_meta(PREVIOUS)
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -175,7 +194,8 @@ func _show_page(next: String, focus := "") -> void:
 			var warning := "Весь прогресс будет потерян." if home else "Весь путь и собранные семена будут потеряны."
 			_label(warning, 310, 341, 520, 20, PAPER)
 			_button("Stay", "Остаться", 438, _back)
-			_button("Confirm", "Выйти в меню" if home else "Начать заново", 500, _go.bind(TITLE if home else FIRST))
+			var destination := TITLE if home else get_tree().current_scene.scene_file_path
+			_button("Confirm", "Выйти в меню" if home else "Начать заново", 500, _go.bind(destination))
 	var selected := items[0]
 	for item in items:
 		if item.name == focus:
@@ -271,7 +291,7 @@ func _guide() -> void:
 func _options() -> void:
 	var levels := [settings.master_volume, settings.ambience_volume, settings.effects_volume]
 	for i in 3:
-		var y := 222 + i * 56
+		var y := 201 + i * 55
 		_label(["Громкость", "Музыка", "Эффекты"][i], 185, y, 168, 20, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var value := _label(str(roundi(100 * levels[i])) + "%", 577, y, 68, 18, GOLD)
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -293,14 +313,17 @@ func _options() -> void:
 		slider.value_changed.connect(_preview.bind(i, value))
 		sliders.append(slider)
 		_place(slider, 402, y, 232)
-	_label("Режим экрана", 193, 394, 184, 20, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_label("Клавиши в игре", 193, 450, 184, 20, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	mode = _button("Fullscreen", "", 394, func(): _switch(mode, mode.button_pressed), 486, 250, 30)
-	hints = _button("Hints", "", 450, func(): _switch(hints, hints.button_pressed), 486, 250, 30)
+	_label("Режим экрана", 193, 366, 184, 20, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_label("Частота кадров", 193, 421, 184, 20, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_label("Клавиши в игре", 193, 476, 184, 20, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	mode = _button("Fullscreen", "", 366, func(): _switch(mode, mode.button_pressed), 486, 250, 30)
+	frequency = _button("Frequency", "", 421, func(): _switch(frequency, frequency.button_pressed), 486, 250, 27)
+	hints = _button("Hints", "", 476, func(): _switch(hints, hints.button_pressed), 486, 250, 30)
 	_switch(mode, settings.fullscreen)
+	_switch(frequency, settings.limit_frames)
 	_switch(hints, settings.show_hints)
-	error = _label("", 350, 505, 550, 16, GOLD)
-	_button("Defaults", "По умолчанию", 551, _defaults, 350, 250, 28)
+	error = _label("", 350, 521, 550, 16, GOLD)
+	_button("Defaults", "По умолчанию", 562, _defaults, 350, 250, 28)
 	_button("Apply", "Применить", 624, _apply, 230, 215, 34)
 	_button("Back", "Отмена", 624, _back, 475, 215, 34)
 
@@ -308,7 +331,9 @@ func _switch(button: Button, enabled: bool) -> void:
 	button.toggle_mode = true
 	button.set_pressed_no_signal(enabled)
 	var label := "Во весь экран" if enabled else "В окне"
-	if button == hints:
+	if button == frequency:
+		label = "%d без VSync" % FRAME_LIMIT if enabled else "По экрану"
+	elif button == hints:
 		label = "Включены" if enabled else "Выключены"
 	button.text = "‹   " + label + "   ›"
 	if button.has_focus():
@@ -318,6 +343,7 @@ func _defaults() -> void:
 	for i in sliders.size():
 		sliders[i].value = [100, 60, 100][i]
 	_switch(mode, false)
+	_switch(frequency, false)
 	_switch(hints, true)
 
 func _preview(percent: float, index: int, value: Label) -> void:
@@ -341,6 +367,7 @@ func _restore_audio() -> void:
 		settings._apply_audio()
 
 func _apply() -> void:
+	settings.limit_frames = frequency.button_pressed
 	settings.show_hints = hints.button_pressed
 	settings.set_master_volume(sliders[0].value / 100)
 	settings.set_ambience_volume(sliders[1].value / 100)

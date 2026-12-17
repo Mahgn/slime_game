@@ -59,8 +59,9 @@ func _court(x: float, depth: float, profile: Array, tint: Color, petals: int, cu
 		for normal in [Vector2.UP,Vector2.DOWN]:
 			Shore.stitch(rim,normal*depth,normal,global_position)
 	_solid(rim, 0)
-	_bed(rim, Vector2(x, 0), 0, true)
+	var bed := _prepare_bed(rim, Vector2(x, 0), 0, true)
 	_bell_paving(rim, x, depth, tint)
+	bed.call()
 	_banks(rim, x)
 	var foot := Vector3(x, 0, -1)
 	_contact(foot, 1.36)

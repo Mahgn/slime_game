@@ -1,6 +1,7 @@
 extends RefCounted
 ## Shared encounter state and the spitter’s footwork.
 const Beetle = preload("res://scripts/return/beetle.gd")
+const Tracks = preload("res://scripts/return/hunt_signs.gd")
 enum Role { BRIDGE, TERRACE }
 const UP := Vector3.UP
 const WINDUP := 0.88
@@ -24,11 +25,16 @@ var guard_dir := Vector3.ZERO
 var guard_arc: MeshInstance3D
 var runup := 0.0
 var rush := 0.0
+var pounce_next := true
+var stagger := 0.0
+var thorn_pod := -1
+var tracks: Tracks
 var span := 5.0
 var dodge_side := 0.0
 var fork_dir := Vector3.ZERO
 var flank := 1.0
 var life := 3
+var max_life := 3
 var delay := 0.0
 var wind := 0.0
 var inhale: AudioStreamPlayer
@@ -73,19 +79,28 @@ func _init(at: Vector3, job: Role) -> void:
 
 func stop_windup() -> void:
 	wind = 0.0
+	thorn_pod = -1
 	if is_instance_valid(inhale):
 		inhale.stop()
 		inhale.queue_free()
 		inhale = null
 
 
+func cancel_pounce() -> void:
+	runup = 0.0
+	rush = 0.0
+	stagger = 0.0
+	if tracks:
+		tracks.hide()
+
+
 func disengage() -> void:
 	stop_windup()
+	cancel_pounce()
+	pounce_next = true
 	engaged = false
 	alert = 0.0
 	brace = 0.0
-	runup = 0.0
-	rush = 0.0
 	dodge_side = 0.0
 	fork_dir = Vector3.ZERO
 	_pending_step = false
@@ -103,10 +118,10 @@ func provoke(origin: Vector3, direct: bool) -> void:
 	source = origin
 	alert = maxf(alert, 3.6 if direct else 1.6)
 	var to := (source-body.position).slide(UP)
-	if kind and direct and to.length() > 5.0:
+	if kind and direct and stagger<=0 and to.length() > 5.0:
 		guard_dir = to.normalized()
 		brace = 2.45
-	if not kind and direct and wind < LOCK:
+	if not kind and direct and wind < LOCK and runup<=0 and rush<=0:
 		_pending_step = false
 		goal = _choose_step(to)
 		if role == Role.BRIDGE:

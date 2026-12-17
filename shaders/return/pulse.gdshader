@@ -11,12 +11,20 @@ uniform bool passed;
 varying vec2 floor_pos;
 
 void vertex() {
+	// Keep the original world coordinates and cap by the original plane.
+	// Even at maximum curl the warning ends before 4.50 and foam before r+0.46.
+	float extent = max(charge > 0.0 ? 4.52 : 0.0, radius >= 0.05 ? radius + 0.48 : 0.0);
+	VERTEX.xz = clamp(VERTEX.xz, vec2(-extent), vec2(extent));
 	floor_pos = VERTEX.xz;
 }
 
 void fragment() {
 	vec2 p = floor_pos;
 	float r = length(p);
+	// Tail extends inward by at most 1.22 + (0.15 + 0.045) * 1.55.
+	if ((charge <= 0.0 || r > 4.52) && (radius < 0.05 || r < radius - 1.55 || r > radius + 0.48)) {
+		discard;
+	}
 	float a = atan(p.y,p.x+0.00001);
 	float curl = sin(7.0*a-3.5*clock+0.75*r)+0.55*sin(11.0*a+4.0*clock-0.5*r);
 	float spray = sin(31.0*a-2.0*clock+curl)+0.55*cos(43.0*a+clock);

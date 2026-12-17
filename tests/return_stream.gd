@@ -20,8 +20,15 @@ func _test() -> void:
 	await frames(24)
 	var bells = r._ahead
 	check(bells and bells.visible and not bells.can_process() and bells.bells.size()==3 and not game.grove,"bells ready without early collisions")
+	check(bells.guards.is_empty() and bells.lilies.is_empty() and game.bugs.size()==guards
+			and bells._post.waiting.size()==2 and not bells._post.waiting[0].body.can_process()
+			and bells._buds.get_child_count()==4 and not bells._buds.get_child(0).bud.can_process(),
+			"bell branches have no active buds or guards during streaming")
 	game.grove = r._open_props(game,r.Grove)
 	check(game.grove==bells and bells.can_process(),"bells wake at the arch")
+	check(not bells._buds.is_visible_in_tree() and not bells._post.is_visible_in_tree()
+			and not bells._buds.can_process() and not bells._post.can_process(),
+			"crossing the arch does not unlock the branches")
 	r.unlocked = 2
 	await frames(3)
 	var sun = r._ahead

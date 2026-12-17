@@ -73,18 +73,27 @@ void fragment() {
 		float scale = width > 0.0 ? width : 1.1;
 		vec2 p = vec2(x*scale*6.8 + seed, flow*10.0);
 		float fold = flow_noise(p*0.68);
+		if (t <= -0.39 || t >= 0.74 + 0.24*fold) {
+			discard;
+		}
 		p.x += (fold-0.5)*1.25;
 		float tint = flow_noise(p);
-		float fleck = flow_noise(p*vec2(2.4,2.1));
-		float vein = flow_noise(p*vec2(3.2,0.65)+vec2(14.1,3.8));
-		float wash = 0.43*tint + 0.24*fleck + 0.17*fold + 0.16*vein;
 		float loose = smoothstep(0.0,0.45,t);
 		float ragged = 0.12 + (0.90-fold*0.50-tint*0.32)*loose;
 		float edge = min(x,1.0-x) - ragged*(0.025+0.125/(scale+0.25));
-		// Share a broken foam line across the basin and the separated streams.
-		float lip = flow_noise(vec2(across*6.4, time*2.7));
-		float rim = 1.0-smoothstep(0.0,0.095,abs(t-0.035+(lip-0.5)*0.17));
-		wash = mix(0.22+lip*0.52,wash,smoothstep(0.0,0.085,abs(t)));
+		if (edge <= 0.0) {
+			discard;
+		}
+		float fleck = flow_noise(p*vec2(2.4,2.1));
+		float vein = flow_noise(p*vec2(3.2,0.65)+vec2(14.1,3.8));
+		float wash = 0.43*tint + 0.24*fleck + 0.17*fold + 0.16*vein;
+		// Lip displacement is at most 0.085 on either side of t=0.035.
+		float rim = 0.0;
+		if (t > -0.145 && t < 0.215) {
+			float lip = flow_noise(vec2(across*6.4, time*2.7));
+			rim = 1.0-smoothstep(0.0,0.095,abs(t-0.035+(lip-0.5)*0.17));
+			wash = mix(0.22+lip*0.52,wash,smoothstep(0.0,0.085,abs(t)));
+		}
 		float foam = smoothstep(0.65,0.77,wash+0.145*rim+0.035*vein);
 		float sun = smoothstep(-0.31,0.06,t)*(1.0-smoothstep(0.12,0.75,t));
 		vec3 hue = mix(vec3(0.08,0.33,0.43),vec3(0.24,0.77,0.79),sun*0.61+wash*0.67);

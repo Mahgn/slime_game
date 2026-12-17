@@ -7,6 +7,7 @@ uniform float opened;
 uniform float hit;
 uniform float healed;
 uniform float nectar;
+uniform float wilt = 0.;
 uniform vec3 hero = vec3(0., -10., 0.);
 varying vec3 world;
 varying float heat;
@@ -61,6 +62,7 @@ void fragment() {
 	// The quiet seed keeps a cool, faceted surface under the green halo.
 	vec3 jade = mix(vec3(.16,.42,.55),vec3(.69,.94,.79),smoothstep(-.8,.93,key));
 	paint = mix(paint,jade+vec3(.18,.12,.08)*rim,healed*heart*.90);
+	paint = mix(paint,vec3(.21,.24,.39)*(.94+.31*key)+vec3(.12,.06,.12)*rim,wilt);
 	ALBEDO = mix(paint,vec3(1.,.97,.78),smoothstep(.55,1.,hit));
 	vec3 diff = world-hero;
 	float distance_to_hero = length(vec2(diff.x,dot(diff.yz,vec2(.788,-.616))));

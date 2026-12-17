@@ -68,18 +68,30 @@ func play(trial,garden) -> void:
 		var west := (j==0)==reverse
 		var side := -1 if west else 1
 		var n := 0 if west else 2
-		if not await _equip(2): return
+		if not await _equip(1 if game.hunt and not west else 2): return
 		if not await _go(side*20,-26): return
 		await t.snap("crown_west" if west else "crown_east")
-		await _guard()
-		if not await _go(side*21.85,-26): return
-		if not await _defeat(zone.patrol[n]): return
-		if not await _go(side*24.6,-26): return
+		if game.hunt:
+			if west:
+				if not await _go(-24,-28): return
+				await _guard()
+				await t.frames(49)
+				if not t.check(zone.plate_spent,"landed a combat strike on the west patrol"): return
+			else:
+				if not await _go(21.45,-26): return
+				await _spikes(zone.TRAP_PAIR[1],"crown_crossfire")
+				if not t.check(zone.trap_buds[0].rooted,"activated the east ambush on foot"): return
+				if not await _go(24,-26): return
+		else:
+			await _guard()
+			if not await _go(side*21.85,-26): return
+		if not await _finish(zone.patrol[n]): return
+		if not await _go(side*24.6,-28 if game.hunt else -26): return
 		# Entering this wing second can leave a single heart. Renew the
 		# shell before trading shots with the surviving guard.
-		if game.health==1 and game.skills.cooldowns[2]<=0:
+		if game.skills.active==2 and game.health==1 and game.skills.cooldowns[2]<=0:
 			await _guard()
-		if not await _defeat(zone.patrol[n+1]): return
+		if not await _finish(zone.patrol[n+1]): return
 		if not t.check(game.falls==0,"survived both patrols without a respawn"): return
 		if reverse and not west:
 			# Walk through the former roots to the foot of the broken tower.
@@ -134,6 +146,27 @@ func _guard() -> void:
 	Input.action_press("garden_skill")
 	await t.frames(2)
 	Input.action_release("garden_skill")
+
+func _finish(guard) -> bool:
+	if not game.hunt:
+		return await _defeat(guard)
+	# Exploit the short opening with the lash between shots. Keep Q for
+	# another line of thorns or a block as the patrol recovers.
+	for i in 90:
+		if guard.life==0 or game.falls>0: break
+		t.aim(guard.body.position)
+		if game.player.position.distance_to(guard.body.position)<game.REACH:
+			Input.action_press("garden_whip")
+		else:
+			Input.action_release("garden_whip")
+		Input.action_press("garden_acid")
+		if game.skills.cooldowns[game.skills.active]<=0:
+			Input.action_press("garden_skill")
+		await t.frames(4)
+		Input.action_release("garden_skill")
+	Input.action_release("garden_whip")
+	Input.action_release("garden_acid")
+	return t.check(guard.life==0,"defeated guard")
 
 func _equip(kind: int) -> bool:
 	if game.skills.active!=kind:

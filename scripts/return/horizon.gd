@@ -1,8 +1,8 @@
-extends Node2D
+extends MeshInstance3D
 ## Distant gardens in camera space. World landmarks are authored once on two
 ## long strips. Walking back reveals the same skyline in the opposite order.
 const HAZE = preload("res://shaders/return/horizon.gdshader")
-const MIST = preload("res://shaders/return/mist.gdshader")
+const MIST_FILTER = preload("res://shaders/return/mist_filter.gdshader")
 const RAIN = preload("res://shaders/return/rain.gdshader")
 const VIEW := Vector2(1280,720)
 const FAR := Vector2(0.21,0.2)
@@ -14,9 +14,35 @@ const MOSS := Color("22555c")
 const LEAF := Color("3c7772")
 const FOAM := Color("84c7c9")
 
+# Pack the exact four integer hashes per lattice cell once for all sky layers.
+# Most wind and camera offsets fit this range. The shader handles longer trips.
+static var _lattice: ImageTexture
+
+static func _cloud_lattice() -> ImageTexture:
+	if _lattice:
+		return _lattice
+	const COUNT := 256 * 512
+	var values := PackedFloat32Array()
+	values.resize(COUNT + 158)
+	for i in values.size():
+		var bits := (i - 65536) & 0xffffffff
+		bits = ((bits ^ (bits >> 16)) * 0x7feb352d) & 0xffffffff
+		bits = ((bits ^ (bits >> 15)) * 0x846ca68b) & 0xffffffff
+		values[i] = (bits >> 8) * (1.0 / 16777216.0)
+	var corners := PackedFloat32Array()
+	corners.resize(4 * COUNT)
+	for i in COUNT:
+		corners[i*4] = values[i]
+		corners[i*4+1] = values[i+1]
+		corners[i*4+2] = values[i+157]
+		corners[i*4+3] = values[i+158]
+	var image := Image.create_from_data(256,512,false,Image.FORMAT_RGBAF,corners.to_byte_array())
+	_lattice = ImageTexture.create_from_image(image)
+	return _lattice
+
 var _landscape: SubViewport
-var _blur := ShaderMaterial.new()
-var _rain: MeshInstance2D
+var _filtered: SubViewport
+var _rain: MeshInstance3D
 var _sky: ShaderMaterial
 var _rng := RandomNumberGenerator.new()
 var _points := PackedVector2Array()
@@ -26,8 +52,25 @@ var _indices := PackedInt32Array()
 var _origin := Vector2.ZERO
 var _size := 1.0
 
+# Draw behind the opaque world, before any translucent effects. Both meshes
+# use clip coordinates independent of camera position and never cast shadows.
+func setup(sky_material: ShaderMaterial) -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2,2)
+	mesh = quad
+	_sky = sky_material
+	_backdrop(self,_sky,Material.RENDER_PRIORITY_MIN)
+
+func _backdrop(sheet: MeshInstance3D, surface: ShaderMaterial, priority: int) -> void:
+	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sheet.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	sheet.extra_cull_margin = 16384.0
+	sheet.ignore_occlusion_culling = true
+	surface.render_priority = priority
+	sheet.material_override = surface
+
 func _ready() -> void:
-	_sky = get_parent().material
+	_sky.set_shader_parameter("cloud_lattice",_cloud_lattice())
 	process_priority = 80
 	_rng.seed = 73397
 	_soft_focus()
@@ -46,44 +89,60 @@ func _soft_focus() -> void:
 	_landscape.disable_3d = true
 	_landscape.transparent_bg = true
 	_landscape.size = Vector2i(VIEW * 0.5)
-	add_child(_landscape)
+	# Resolve the tent once per landscape texel instead of per display pixel.
+	# Nest the viewports so the filter always reads this frame's landscape.
+	_filtered = SubViewport.new()
+	_filtered.name = "Filtered"
+	_filtered.disable_3d = true
+	_filtered.transparent_bg = true
+	_filtered.size = _landscape.size + Vector2i(2,2)
+	add_child(_filtered)
+	_filtered.add_child(_landscape)
 	_landscape.canvas_transform = Transform2D.IDENTITY.scaled(Vector2(_landscape.size) / VIEW)
-	var veil := Sprite2D.new()
-	veil.name = "Mist"
-	veil.centered = false
-	veil.texture = _landscape.get_texture()
-	veil.texture_filter = TEXTURE_FILTER_LINEAR
-	veil.texture_repeat = TEXTURE_REPEAT_DISABLED
-	veil.scale = VIEW / Vector2(_landscape.size)
-	_blur.shader = MIST
-	veil.material = _blur
-	add_child(veil)
+	var kernel := Sprite2D.new()
+	kernel.name = "Tent"
+	kernel.centered = false
+	kernel.texture = _landscape.get_texture()
+	kernel.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	kernel.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
+	kernel.scale = Vector2(_filtered.size) / Vector2(_landscape.size)
+	var material_2d := ShaderMaterial.new()
+	material_2d.shader = MIST_FILTER
+	kernel.material = material_2d
+	_filtered.add_child(kernel)
+	_sky.set_shader_parameter("skyline",_filtered.get_texture())
 
 func _layer(label: String, clarity: float) -> void:
 	var haze := ShaderMaterial.new()
 	haze.shader = HAZE
+	haze.set_shader_parameter("cloud_lattice",_cloud_lattice())
 	haze.set_shader_parameter("clarity",clarity)
-	_batch(_landscape,label,haze)
+	var sheet := MeshInstance2D.new()
+	sheet.name = label
+	sheet.mesh = _batch()
+	sheet.material = haze
+	_landscape.add_child(sheet)
 
-func _batch(parent: Node, label: String, material_2d: ShaderMaterial) -> MeshInstance2D:
+func _batch(spatial := false) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = _points
+	if spatial:
+		var positions := PackedVector3Array()
+		for p in _points:
+			positions.append(Vector3(p.x,p.y,0))
+		arrays[Mesh.ARRAY_VERTEX] = positions
+	else:
+		arrays[Mesh.ARRAY_VERTEX] = _points
 	arrays[Mesh.ARRAY_COLOR] = _colors
 	arrays[Mesh.ARRAY_TEX_UV] = _motion
 	arrays[Mesh.ARRAY_INDEX] = _indices
 	var batch := ArrayMesh.new()
 	batch.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	var sheet := MeshInstance2D.new()
-	sheet.name = label
-	sheet.mesh = batch
-	sheet.material = material_2d
-	parent.add_child(sheet)
 	_points.clear()
 	_colors.clear()
 	_motion.clear()
 	_indices.clear()
-	return sheet
+	return batch
 
 func _showers() -> void:
 	# Quads share one draw only during a storm. Their centres, depth, flutter
@@ -101,23 +160,26 @@ func _showers() -> void:
 			_indices.append(base+index)
 	var rain := ShaderMaterial.new()
 	rain.shader = RAIN
-	_rain = _batch(self,"Rain",rain)
+	_rain = MeshInstance3D.new()
+	_rain.name = "Rain"
+	_rain.mesh = _batch(true)
+	_backdrop(_rain,rain,Material.RENDER_PRIORITY_MIN+1)
+	add_child(_rain)
 
 func _process(_delta: float) -> void:
-	scale = get_parent().size / VIEW
 	var offset: Vector2 = _sky.get_shader_parameter("drift")
 	var weather: Vector3 = _sky.get_shader_parameter("weather")
 	var wind: float = _sky.get_shader_parameter("wind")
 	_rain.visible = weather.z>0.0
 	if _rain.visible:
-		_rain.material.set_shader_parameter("weather",weather)
-		_rain.material.set_shader_parameter("drift",offset)
-		_rain.material.set_shader_parameter("wind",wind)
+		_rain.material_override.set_shader_parameter("weather",weather)
+		_rain.material_override.set_shader_parameter("drift",offset)
+		_rain.material_override.set_shader_parameter("wind",wind)
 	# Keep lit windows registered to the low-resolution texels. Move the
 	# filtered image by the subpixel remainder so tiny lights don't flicker.
 	var near_shift := -offset * VIEW * NEAR
 	var remainder := near_shift - near_shift.snapped(VIEW / Vector2(_landscape.size))
-	_blur.set_shader_parameter("scroll",remainder / VIEW)
+	_sky.set_shader_parameter("scroll",remainder / VIEW)
 	for sheet in _landscape.get_children():
 		sheet.position = (-offset * VIEW * FAR if sheet.get_index()==0 else near_shift) - remainder
 		sheet.material.set_shader_parameter("scroll",remainder / VIEW)
@@ -126,6 +188,7 @@ func _process(_delta: float) -> void:
 		sheet.material.set_shader_parameter("drift",offset)
 		sheet.material.set_shader_parameter("wind",wind)
 	_landscape.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_filtered.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _rand(a: float,b: float) -> float:
 	return _rng.randf_range(a,b)

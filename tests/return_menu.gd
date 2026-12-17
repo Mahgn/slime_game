@@ -120,6 +120,8 @@ func mixer_matches(values: Vector3) -> bool:
 
 func test_settings() -> void:
 	var initial := levels()
+	var startup_limit := Engine.max_fps
+	var startup_sync := DisplayServer.window_get_vsync_mode()
 	await click("Settings")
 	check(slider_levels().is_equal_approx(initial),"sliders match settings")
 	await key(KEY_LEFT)
@@ -128,7 +130,10 @@ func test_settings() -> void:
 	check(AudioServer.is_bus_mute(0),"zero silences master")
 	await click("Master",0.26)
 	await click("Fullscreen")
+	await click("Frequency")
 	await key(KEY_ESCAPE)
+	check(not settings.limit_frames and Engine.max_fps == startup_limit and DisplayServer.window_get_vsync_mode() == startup_sync,
+			"Escape leaves frame pacing unchanged")
 	check(item("Play") != null and not settings.fullscreen and levels() == initial and mixer_matches(initial),
 			"Escape discards audio and window changes")
 	await click("Settings")
@@ -138,6 +143,7 @@ func test_settings() -> void:
 	var chosen := slider_levels()
 	check(chosen.x < 1 and chosen.y < 0.6 and chosen.z < 1 and chosen.min_axis_index() == 1,
 			"pointer updates all sliders independently")
+	await click("Frequency")
 	await snap("settings")
 	await click("Hints")
 	var fullscreen := DisplayServer.get_name() == "headless" or mode == "menu_display"
@@ -150,7 +156,10 @@ func test_settings() -> void:
 	check(item("Play") != null and levels().is_equal_approx(chosen) and mixer_matches(chosen),
 			"Apply returns to title and updates audio buses")
 	check(settings.load_settings(fixture) == OK and levels().is_equal_approx(chosen)
-			and settings.fullscreen == fullscreen and not settings.show_hints,"saved settings survive reload")
+			and settings.fullscreen == fullscreen and settings.limit_frames and not settings.show_hints,"saved settings survive reload")
+	if DisplayServer.get_name() != "headless":
+		check(Engine.max_fps == 75 and DisplayServer.window_get_vsync_mode() == DisplayServer.VSYNC_DISABLED,
+				"frame limit active after apply and reload")
 	if mode == "menu_display":
 		await frames(24)
 		check(root.mode == Window.MODE_FULLSCREEN,"real fullscreen applied")
@@ -162,23 +171,32 @@ func test_settings() -> void:
 		fullscreen = false
 	await click("Settings")
 	await click("Defaults")
-	check(slider_levels().is_equal_approx(initial) and item("Hints").button_pressed,"defaults preview")
+	check(slider_levels().is_equal_approx(initial) and item("Hints").button_pressed and not item("Frequency").button_pressed,"defaults preview")
 	await click("Back")
 	check(levels().is_equal_approx(chosen) and mixer_matches(chosen) and settings.fullscreen == fullscreen and not settings.show_hints,
 			"Back discards defaults")
+	check(settings.limit_frames, "Back keeps frame limit")
+	await click("Settings")
+	await click("Frequency")
+	await click("Apply")
+	await frames(24)
+	check(settings.load_settings(fixture) == OK and not settings.limit_frames and Engine.max_fps == startup_limit
+			and DisplayServer.window_get_vsync_mode() == startup_sync, "restored screen pacing and saved choice")
 
 func fresh_start(previous: int, action: String) -> bool:
 	var game = current_scene
-	if not check(game != null and game.scene_file_path == "res://scenes/return/ascent.tscn"
+	if not check(game != null and game.scene_file_path == "res://scenes/return/hunt.tscn"
 			and game.get_instance_id() != previous and not paused,action+" starts the route"):
 		return false
-	check(game.checkpoint == game.SPAWN and game.health == game.HEARTS and not game.acid and not game.won,
+	check(game.checkpoint == game.chase.START and game.health == game.HEARTS and not game.acid and not game.won,
 			action+" starts at the garden with full health and no acid")
 	check(game.cast == 0 and game.whip_cd == 0 and game.shot_cd == 0,action+" does not trigger an attack")
 	return true
 
 func test_game() -> void:
 	var previous := current_scene.get_instance_id()
+	if SIZES.has(mode):
+		scene_changed.connect(snap.bind("play"),CONNECT_ONE_SHOT)
 	await click("Play",0.5,6)
 	if not fresh_start(previous,"Play"):
 		return
@@ -215,14 +233,14 @@ func test_game() -> void:
 	for i in 12:
 		await physics_frame
 	Input.action_release("garden_right")
-	check(game.player.position.x > game.SPAWN.x,"moved away from the start")
+	check(game.player.position.x > game.chase.START.x,"moved away from the start")
 	await key(KEY_R)
 	check(paused and current_scene == game and item("Stay") != null and root.gui_get_focus_owner() == item("Stay"),
 			"R while playing pauses and defaults to staying")
 	await key(KEY_R)
 	check(paused and current_scene == game and item("Confirm") != null,"a second R cannot confirm")
 	await key(KEY_ESCAPE)
-	check(not paused and current_scene == game and game.player.position.x > game.SPAWN.x,
+	check(not paused and current_scene == game and game.player.position.x > game.chase.START.x,
 			"Escape from direct R resumes the same run")
 	await key(KEY_ESCAPE)
 	frozen = game.time

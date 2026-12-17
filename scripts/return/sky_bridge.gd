@@ -18,6 +18,7 @@ var _floor := StaticBody3D.new()
 var _partial: StaticBody3D
 var _courses: Array[Course] = []
 var _seated := 0
+var _distant := false
 var _seed: int
 
 
@@ -35,13 +36,12 @@ class Course extends "res://scripts/return/islands.gd":
 	var seated := false
 	var wake: MeshInstance3D
 
-	func lay(deck: PackedVector2Array, course_seed: int, side: int, lit: bool) -> void:
+	func lay(deck: PackedVector2Array, course_seed: int, side: int, lit: bool, pace: Callable) -> void:
 		motes.free()
 		add_child(garden)
 		rng.seed = course_seed
 		cut.seed = course_seed + 37
-		geo.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_bed(deck, Vector2.ZERO, 0, false)
+		var bed := _prepare_bed(deck, Vector2.ZERO, 0, false)
 		bank_rims.append(deck)
 		# The footprint already forms one boulder. Just a few smaller flags
 		# break up its top, aligned independently of the direction of travel.
@@ -50,9 +50,14 @@ class Course extends "res://scripts/return/islands.gd":
 		if rng.randf() < 0.30:
 			pins.append(dir.orthogonal()*0.72)
 		for pin in pins:
+			if pace.is_valid():
+				await pace.call()
 			var tint := _pick(STONE).lerp(Color("87928f"),0.26)
 			for tile in _slabs(deck,pin,pins):
 				_flag(tile,0.0,tint)
+		# The region owns the deadline, including while a stone is still hidden.
+		if pace.is_valid():
+			await pace.call()
 		var root := _seat(Vector3(side * 1.12,0,rng.randf_range(-0.25,0.25)),0.43 if lit else 0.13)
 		if lit:
 			contact_map = Image.create(LIGHT_RES,LIGHT_RES,false,Image.FORMAT_RG8)
@@ -61,13 +66,18 @@ class Course extends "res://scripts/return/islands.gd":
 			_outcrop(root,rng.randf_range(0.13,0.24),0.075,_pick(MOSS),true)
 			garden.patch(root + UP * 0.04,rng.randf_range(0.51,0.83),rng.randf() < 0.42)
 			garden.vine(root + Vector3(side*0.18,-0.05,0),rng.randf_range(0.68,1.54))
+		if pace.is_valid():
+			await pace.call()
+		bed.call()
 		_finish(geo, false)
 		if lit:
+			if pace.is_valid():
+				await pace.call()
 			stone.set_shader_parameter("light_origin", LIGHT_ORIGIN)
 			stone.set_shader_parameter("light_size", LIGHT_SIZE)
 			stone.set_shader_parameter("contacts", ImageTexture.create_from_image(contact_map))
 		contact_map = null
-		garden.finish()
+		await garden.finish(pace)
 
 	func _process(delta: float) -> void:
 		if is_visible_in_tree():
@@ -235,13 +245,15 @@ func _quarry(outline: PackedVector2Array, rng: RandomNumberGenerator, pace: Call
 		piece.position = piece.rest
 		piece.hide()
 		add_child(piece)
-		piece.lay(deck,rng.randi(),sides[i],lights.has(i))
+		await piece.lay(deck,rng.randi(),sides[i],lights.has(i),pace)
 		_courses.append(piece)
 	# Each cluster stays hidden until its own stone rises, even when
 	# building from the other bank. Favour the near side in the camera.
 	var groups := 1 if span < 9.99 else (3 if span > 14.0 else 2)
 	var front := signf(global_basis.x.z)
 	for i in groups:
+		if pace.is_valid():
+			await pace.call()
 		var side := front if absf(front) > 0.0 else float(first)*(-1.0 if i%2 else 1.0)
 		var t := (i+rng.randf_range(0.34,0.66))/groups
 		var origin := Vector3(axis(t)+side*rng.randf_range(2.78,3.29),0,-ORIGIN_OFFSET-span*t)
@@ -252,7 +264,7 @@ func _quarry(outline: PackedVector2Array, rng: RandomNumberGenerator, pace: Call
 		var offset := origin-source.rest
 		var chips := Course.Chips.new()
 		chips.fringe(Vector2(offset.x,offset.z),Vector2.RIGHT*side,0,rng.randi(),Course.ROCK)
-		chips.finish(source,Course.ROCK,[])
+		await chips.finish(source,Course.ROCK,[],pace)
 
 
 func activate(reverse := false) -> void:
@@ -280,7 +292,19 @@ func activate(reverse := false) -> void:
 
 
 func advance(dt: float, rider: CharacterBody3D = null) -> void:
-	if _elapsed < 0.0 or ready_to_cross:
+	if ready_to_cross:
+		# A settled bridge can have dozens of independently lit stones.
+		# Leave the physical deck in place. Reconnect stone uniforms to
+		# the shared sky clock well outside the orthographic view on return.
+		var distant := rider != null and global_position.distance_squared_to(rider.global_position) > (span+36.0)*(span+36.0)
+		if _distant != distant:
+			_distant = distant
+			for piece in _courses:
+				if piece.sky_source:
+					piece.set_process(not distant)
+					piece.garden.distant_bridge = distant
+		return
+	if _elapsed < 0.0:
 		return
 	_elapsed += dt
 	for piece in _courses:

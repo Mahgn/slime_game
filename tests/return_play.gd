@@ -4,6 +4,7 @@ var out := ""
 var mode := "headless"
 var failed := 0
 var snapshots_only := false
+var family_preview := false
 const CAPTURE_SIZES := {"native": Vector2i(1280,720), "wide": Vector2i(1440,810)}
 
 func _initialize() -> void:
@@ -11,6 +12,7 @@ func _initialize() -> void:
 		if arg.begins_with("--out="): out = arg.trim_prefix("--out=")
 		if arg.begins_with("--mode="): mode = arg.trim_prefix("--mode=")
 		if arg=="--snapshots-only": snapshots_only = true
+		if arg=="--family-preview": family_preview = true
 	# Optional contact-sheet mode keeps every physics tick and draws on demand.
 	if snapshots_only: RenderingServer.render_loop_enabled = false
 	_begin_run.call_deferred()
@@ -59,6 +61,9 @@ func key(code: Key,down: bool) -> void:
 	root.push_input(event,true)
 
 func _test() -> void:
+	await _play_chapter()
+
+func _play_chapter() -> void:
 	var scene := load("res://scenes/return/ascent.tscn") as PackedScene
 	game = scene.instantiate()
 	root.add_child(game)
@@ -95,18 +100,19 @@ func _test() -> void:
 	await frames(17)
 	await snap("arena")
 	check(game.gates.size()==2 and game.bolts.size()==1,"enemy targets barrier")
-	key(KEY_ESCAPE,true)
-	await process_frame
-	await process_frame
-	key(KEY_ESCAPE,false)
-	var paused_at: float = game.time
-	await frames(14)
-	check(paused and game.time==paused_at,"pause freezes scene")
-	await snap("pause")
-	key(KEY_ESCAPE,true)
-	await process_frame
-	await process_frame
-	key(KEY_ESCAPE,false)
+	if not family_preview:
+		key(KEY_ESCAPE,true)
+		await process_frame
+		await process_frame
+		key(KEY_ESCAPE,false)
+		var paused_at: float = game.time
+		await frames(14)
+		check(paused and game.time==paused_at,"pause freezes scene")
+		await snap("pause")
+		key(KEY_ESCAPE,true)
+		await process_frame
+		await process_frame
+		key(KEY_ESCAPE,false)
 	await frames(40)
 	check(not paused and game.gates.size()==1,"spit melts first wall")
 	await move_to("right",9.56)
@@ -134,6 +140,11 @@ func _test() -> void:
 	await frames(1)
 	Input.action_release("garden_absorb")
 	check(game.acid,"acid learned")
+	await _continue_chapter(party)
+
+func _continue_chapter(party: Array) -> void:
+	if game.hunt:
+		check(game.family.is_empty() and game.family_shades.is_empty(),"the hunt starts without companions or their shadows")
 	await move_to("right",10.55)
 	await frames(15)
 	aim(Vector3(10.6,0,-0.75))
@@ -149,20 +160,36 @@ func _test() -> void:
 	await move_to("up",-2.35)
 	await frames(8)
 	await snap("ledge")
+	if not game.hunt:
+		check(game.route.opening.gift.visible and game.route.opening.gift.position.distance_to(
+				game.slime.flower_point())<0.5,"freed light follows the sprout")
 	await jump("up",56)
 	await snap("terrace")
 	check(game.player.position.y>1.3 and game.player.position.z<-4.7,"upper terrace jump")
 	check(game.checkpoint.y>1.3,"upper checkpoint")
 	await frames(10)
-	aim(game.bugs[1].body.position)
-	Input.action_press("garden_acid")
-	await frames(53)
-	aim(game.bugs[1].body.position)
-	await frames(53)
-	aim(game.bugs[1].body.position)
-	await frames(30)
-	Input.action_release("garden_acid")
-	check(game.bugs[1].life==0,"re-aimed acid defeats second beetle")
+	if game.hunt:
+		var guard = game.bugs[1]
+		for i in 92:
+			if guard.stagger>0: break
+			await physics_frame
+		print("terrace ",game.player.position," guard ",guard.body.position," wind ",guard.wind," stagger ",guard.stagger," hp ",guard.life)
+		check(guard.stagger>0 and guard.life==2 and game.chase.ripe[11]<=0,"terrace guard charges into a fruit")
+		aim(guard.body.position)
+		Input.action_press("garden_whip")
+		await frames(15)
+		Input.action_release("garden_whip")
+		check(guard.life==0,"whip bursts the sap on the terrace guard")
+	else:
+		aim(game.bugs[1].body.position)
+		Input.action_press("garden_acid")
+		await frames(53)
+		aim(game.bugs[1].body.position)
+		await frames(53)
+		aim(game.bugs[1].body.position)
+		await frames(30)
+		Input.action_release("garden_acid")
+		check(game.bugs[1].life==0,"re-aimed acid defeats second beetle")
 	await move_to("left",6.0)
 	await frames(8)
 	await snap("last")
@@ -174,25 +201,50 @@ func _test() -> void:
 	await frames(164)
 	await snap("home")
 	if check(not game.won and game.falls==0 and game.crossing and game.path!=null,
-			"reunion opens the way without ending the game"):
+			"reaching the first arch opens the way without ending the game"):
 		await move_to("left",-2.2)
 		await cross_bridge("bridge",-11.85,game.path.position+game.SPAWN)
 		await play_crossing()
-		if check(not game.crossing and game.grove!=null and not game.won,"family opens the second bridge"):
+		if family_preview and not game.hunt:
+			await _finish()
+			return
+		if check(not game.crossing and game.grove!=null and not game.won,"second bridge opens to the grove"):
 			await move_to("left",game.grove.position.x)
+			await _vista()
+			if "--intro-only" in OS.get_cmdline_user_args():
+				await _finish()
+				return
 			await cross_bridge("sky",-40.0,game.grove.position+game.grove.ENTRY)
 			await play_grove()
 		if check(game.sanctuary and game.heart!=null and not game.won,"the gardens open the way to the flower"):
 			await play_heart()
 			await frames(57)
+			var story = game.route.journey
+			if game.hunt:
+				check(story._sent==0 and story._lights.is_empty(),"no family signals or gifts on the hunt")
+				check(game.chase._sightings==7,"saw the whale at all three later crossings")
+			else:
+				check(story._sent==15,"answered the distant flower at every visible crossing")
+			check(story.growth.count(1.0)==8,"both banks, all four gardens and the court flowered")
 			check(game.skills.found==6 and game.dawn!=null,"all six seeds bloomed")
 			await snap("dawn_garden")
 			var visited := "--flower" in OS.get_cmdline_user_args() or "--west-first" in OS.get_cmdline_user_args()
 			check((game.slime.blossom!=null)==visited,"secret flower stays with the hero")
-			for ally in game.family:
-				check((ally.blossom!=null and ally.blossom.scale.x>0.25)==visited,"family reflects the visit")
-	check(current_scene==game and game.family.size()==3 and party==[game,game.player,game.eye,game.music]+game.family,
-			"same scene, hero, camera, music and three companions from start to finish")
+			if not game.hunt:
+				for ally in game.family:
+					check((ally.blossom!=null and ally.blossom.scale.x>0.25)==visited,"family reflects the visit")
+	if game.hunt:
+		check(current_scene==game and party==[game,game.player,game.eye,game.music]
+				and game.family.is_empty() and game.family_shades.is_empty(),"same solo hero, scene, camera and music to the end")
+	else:
+		check(current_scene==game and game.family.size()==3 and party==[game,game.player,game.eye,game.music]+game.family,
+				"same scene, hero, camera, music and three companions from start to finish")
+	await _after_chapter()
+
+func _vista() -> void:
+	pass
+
+func _after_chapter() -> void:
 	key(KEY_R,true)
 	await frames(4)
 	key(KEY_R,false)
@@ -307,10 +359,16 @@ func cross_bridge(label: String, midpoint: float, entry: Vector3) -> void:
 	var player_step := 0.0
 	var camera_step := 0.0
 	var captured := false
+	var pulling := false
 	Input.action_press("garden_up")
 	for tick in 260:
 		var before: Vector3 = game.player.position
 		var view: Vector3 = game.eye.position
+		if game.hunt and label.begins_with("road_") and not pulling and game.chase._glide>2.04 and game.chase.ending.can_taste(game):
+			await snap(label+"_gel")
+			pulling = true
+			print(label," gel at ",game.chase._glide)
+			Input.action_press("garden_absorb")
 		if before.z<=entry.z+0.08:
 			break
 		if not captured and before.z<=midpoint:
@@ -321,6 +379,12 @@ func cross_bridge(label: String, midpoint: float, entry: Vector3) -> void:
 		player_step = maxf(player_step,before.distance_to(game.player.position))
 		camera_step = maxf(camera_step,view.distance_to(game.eye.position))
 	Input.action_release("garden_up")
+	if game.hunt and label.begins_with("road_"):
+		check(pulling,label+" gel within reach before the checkpoint")
+	if pulling:
+		await frames(40)
+		Input.action_release("garden_absorb")
+		check(game.chase.ending._caught & (2<<(game.route.unlocked-4)) != 0,label+" pulled gel while crossing")
 	await frames(6)
 	print(label," largest steps: player=",player_step," camera=",camera_step)
 	check(captured and grounded and player_step<0.09 and camera_step<0.5,
@@ -356,7 +420,7 @@ func play_crossing() -> void:
 	await leap("right","first")
 	check(game.player.is_on_floor() and game.player.position.distance_to(bank+game.path.BUDS[0])<0.7,"first leaf supports hero")
 	await leap("right","bank")
-	check(game.path.limit==0 and guard.life==3,"family stays back while path is unsafe")
+	check(game.path.limit==0 and guard.life==3,"the guard keeps the crossing locked")
 	for shot in 3:
 		aim(guard.body.position)
 		Input.action_press("garden_acid")
@@ -373,12 +437,19 @@ func play_crossing() -> void:
 	check(guard.life==0 and game.path.cleared and game.checkpoint.is_equal_approx(bank+game.path.CLEARING),
 			"safe clearing checkpoint")
 	await frames(40)
-	await snap("followers")
+	await snap("clearing" if game.hunt else "followers")
 	await move_to("right",10.15)
 	await move_to("up",bank.z+0.76)
 	await frames(22)
 	await snap("pair")
 	for i in [1,2]:
+		if i==2 and family_preview and not game.hunt:
+			for tick in 260:
+				if game.path.lilies[2].opened: break
+				await physics_frame
+			check(game.route.opening.helped and game.path.lilies[2].opened,"youngest opened the second leaf")
+			await frames(24)
+			break
 		aim(bank+game.path.BUDS[i])
 		Input.action_press("garden_acid")
 		await frames(4)
@@ -393,11 +464,14 @@ func play_crossing() -> void:
 	await leap("up","arrival")
 	check(not game.won and not game.sanctuary and game.player.position.z<bank.z-9.4
 			and game.route.unlocked==2 and game.route.bridges[1]._elapsed>=0 and not game.path.gathered(),
-			"safe landing starts the second bridge while the family is still catching up")
+			"safe landing starts the second bridge without waiting for companions")
 	await frames(35)
-	await snap("together")
+	await snap("lookout" if game.hunt else "together")
 	await frames(224)
-	check(not game.won and game.path.gathered() and game.falls==0,"all four reach the arch without falling")
+	if game.hunt:
+		check(not game.won and not game.path.gathered() and game.falls==0,"the hero reaches the arch alone without falling")
+	else:
+		check(not game.won and game.path.gathered() and game.falls==0,"all four reach the arch without falling")
 	await snap("haven")
 
 
@@ -550,7 +624,7 @@ func play_sun() -> void:
 	await move_to("left",x+1.45)
 	await snap("moth")
 	await move_to("left",x)
-	check(not sun.rescued, "the moth waits above the family path")
+	check(not sun.rescued, "the moth waits above the path")
 	await leap("left","perch")
 	check(game.player.is_on_floor() and absf(game.player.position.y-sun.position.y-1.42)<0.05,
 		"charged jump lands on the flowering bank")
@@ -585,7 +659,7 @@ func play_sun() -> void:
 	await _turn(dials[2],3,2)
 	await frames(30)
 	await snap("daybreak")
-	if not check(sun.complete and not sun.together,"both flowers open a shorter route for the family"):
+	if not check(sun.complete and not sun.together,"both flowers open a shorter route"):
 		return
 	await move_to("down",z-46.3)
 	await move_to("left",x+17.15)
@@ -593,13 +667,15 @@ func play_sun() -> void:
 	await move_to("left",x+8.5)
 	await snap("shortcut")
 	await move_to("left",x)
-	for tick in 150:
-		if sun.together:
-			break
-		await physics_frame
-	await snap("sun_reunion")
+	if not game.hunt:
+		for tick in 150:
+			if sun.together:
+				break
+			await physics_frame
+		await snap("sun_reunion")
 	await move_to("up",z-51)
-	if check(sun.together and game.route.zones.size()==1,"family reunited at the nursery road"):
+	var ready: bool = (sun.complete and not sun.together) if game.hunt else sun.together
+	if check(ready and game.route.zones.size()==1,"nursery road opens after the mirrors"):
 		await play_echo()
 
 
@@ -618,7 +694,7 @@ func play_echo() -> void:
 			if game.route.unlocked==5+i: break
 			await physics_frame
 		await frames(35)
-		if not check(game.route.unlocked==5+i and zone.flight==1,label+" opened next shore"):
+		if not check(game.route.unlocked==5+i and zone.flight==(0 if game.hunt else 1),label+" opened next shore"):
 			return
 	if game.heart:
 		await cross_bridge("dawn",game.heart.position.z+11,game.heart.position+game.heart.ENTRY)
@@ -788,12 +864,19 @@ func play_heart() -> void:
 		await frames(23)
 	check(not game.won and heart.bulb.collision_layer==0,"flower yields a passage")
 	await snap("heart_bloom")
+	if game.hunt:
+		await _finish_hunt()
+		return
+	for light in game.route.journey._lights:
+		check(light.is_visible_in_tree(),"family sends light from its sprout")
 	await walk("right",27)
 	Input.action_press("garden_up")
 	await frames(32)
 	await snap("race")
 	await frames(55)
 	await snap("last_arch")
+	for light in game.route.journey._lights:
+		check(not light.visible,"gift reached the flower")
 	await frames(34)
 	Input.action_release("garden_up")
 	await frames(163)
@@ -801,3 +884,29 @@ func play_heart() -> void:
 	check(game.won and heart.gathered() and game.health==4 and game.falls==0,
 			"family reunited at full health with no falls")
 	print("Route clock at reunion: ",game.time)
+
+
+func _finish_hunt() -> void:
+	await walk("right",27)
+	await move_to("up",game.home.z)
+	await move_to("left",game.home.x)
+	for tick in 180:
+		if game.heart.elapsed>=3.0 or game.won:
+			break
+		await physics_frame
+	if not check(game.heart.elapsed>=3.0 and game.player.position.distance_to(game.home)<0.25 and not game.won,
+			"the whale waits for a deliberate absorb even with all six seeds"):
+		return
+	await snap("last_arch")
+	Input.action_press("garden_absorb")
+	await frames(35)
+	check(not game.won,"the final absorb needs a sustained hold")
+	await snap("hunt_absorb")
+	for tick in 85:
+		if game.won:
+			break
+		await physics_frame
+	Input.action_release("garden_absorb")
+	check(game.won and game.health==4 and game.falls==0,"solo victory by absorbing at the rim with no falls")
+	await frames(163)
+	await snap("hunt_victory")

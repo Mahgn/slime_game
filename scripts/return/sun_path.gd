@@ -38,7 +38,7 @@ func build(game,pace := Callable()) -> void:
 			await pace.call()
 		var dial := Dial.new()
 		add_child(dial)
-		dial.build(game,i)
+		await dial.build(game,i,pace)
 		dials.append(dial)
 	await _east(8,16,0,pace)
 	await _east(8,15,-48,pace)
@@ -48,10 +48,14 @@ func build(game,pace := Callable()) -> void:
 		add_child(link)
 		await link.build(0,z,z-9.0,0,null,0,pace)
 		links.append(link)
+	if pace.is_valid():
+		await pace.call()
 	ferry = Ferry.new()
 	ferry.position.x = 25
 	add_child(ferry)
 	ferry.build()
+	if pace.is_valid():
+		await pace.call()
 	moth = Moth.new()
 	add_child(moth)
 	moth.position = ROOST

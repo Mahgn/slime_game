@@ -33,6 +33,7 @@ var _land := 0.0
 var _land_age := 0.0
 var _last_v := 0.0
 var _blink_in := 2.45
+var eyes_shut := 0.0
 var _acidity := 0.0
 var _depth: Vector3 = DEPTH[0]
 var _crest: Vector3 = CREST[0]
@@ -277,7 +278,7 @@ func pose(delta: float, facing: Vector3, speed: float, vertical: float, charge: 
 	var focus := maxf(charge, casting)
 	var wince := smoothstep(0.32, 0.85, hurt)
 	var lift := smoothstep(0.0, 5.0, vertical)
-	var openness := (1.0 - maxf(blink, wince)) * (1.0 - 0.35*focus + 0.17*lift)
+	var openness := (1.0 - maxf(maxf(blink, wince), eyes_shut)) * (1.0 - 0.35*focus + 0.17*lift)
 	_gel.set_shader_parameter("expression", Vector4(openness, sip, focus, lift))
 
 	# A landing displaces gel outward, then returns some of it to the crown.

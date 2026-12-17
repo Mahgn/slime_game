@@ -56,7 +56,7 @@ func _input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 	if game.won:
-		get_tree().call_deferred("change_scene_to_file",Menu.FIRST if restart else Menu.TITLE)
+		get_tree().call_deferred("change_scene_to_file",game.scene_file_path if restart else Menu.TITLE)
 		return
 	paused = true
 	get_tree().paused = true
@@ -232,12 +232,11 @@ func _draw_sowing() -> void:
 		_grain(SEED_ICON,(7.0+1.5*pulse)*fade,0.38)
 		_letters("%d/6"%_seed_count(),Vector2(266,37-2*pulse),ui,16,Color(PAPER.lerp(GOLD,pulse),fade),3)
 
-# Each basic control gets one short introduction. Use the game clock so a
-# pause cannot spend it. Keep the two exceptional E actions available.
+# Teach each action once. Pulling fruit and absorbing prey share E.
 func _offer(key: String,label: String) -> Array:
-	if not _deadlines.has(key):
-		_deadlines[key] = game.time+3.4
-	return [key,label] if game.time<_deadlines[key] else []
+	if not _deadlines.has(label):
+		_deadlines[label] = game.time+3.4
+	return [key,label] if game.time<_deadlines[label] else []
 
 func _hint() -> Array:
 	if game.fall>0 or game.sip>0:
@@ -246,7 +245,15 @@ func _hint() -> Array:
 		return ["E","Завершить главу"]
 	if not game.preferences.show_hints:
 		return []
+	if game.chase and (game.chase.ending.available(game) or game.chase.ending.can_taste(game)):
+		return ["E","Удерживать"]
 	var p: Vector3 = game.player.position
+	if game.chase and game.chase.cinematic():
+		return []
+	if game.chase and game.chase.resting:
+		if game.chase.explored_bank:
+			return _offer("ЛКМ","Удар хлыстом")
+		return ["WASD","Движение"]
 	if game.player.is_on_floor():
 		if game.route and game.route.unlocked>0:
 			var action: Array = game.route.hint(game)
@@ -256,6 +263,8 @@ func _hint() -> Array:
 			if bug.life or bug.eaten or (bug.kind and not game.skills.core):
 				continue
 			if p.distance_to(bug.body.position)<=2.36 and game._ray(p+game.OFFSET,bug.body.position+game.OFFSET,1).is_empty():
+				if game.chase and bug==game.chase.hunter:
+					return ["E","Удерживать"] if game.chase.close_age>=0.76 else []
 				return _offer("E","Удерживать для поглощения")
 	if not game.route:
 		return []
@@ -263,13 +272,23 @@ func _hint() -> Array:
 	var elapsed: float = game.time-skills.learned_at
 	if elapsed<2.8 and not skills.pending:
 		if skills.known==0:
-			return _offer("ПКМ","Плевок")
+			return [] if game.chase else _offer("ПКМ","Плевок")
 		return ["Q",skills.NAMES[skills.active]]
 	if elapsed<6.0 and skills.known==2 and not skills.danger():
 		return _offer("Tab","Сменить приём вне боя")
 	if game.route.unlocked==0:
 		if not game.moving:
 			return _offer("WASD","Движение")
+		if game.chase and game.chase.above():
+			if p.x> -36.8 and p.x< -32.3:
+				return _offer("Пробел","Зажать и отпустить для прыжка")
+			if game.chase.meals<2:
+				return _offer("E","Притянуть плод")
+			return []
+		if game.chase and game.chase.controls(game.chase.hunter) and not game.chase.above():
+			return _offer("ЛКМ","Удар хлыстом")
+		if game.chase and game.acid and p.x< -6.8 and not is_instance_valid(game.chase.roots):
+			return _offer("Пробел","Зажать и отпустить для прыжка")
 		if not game.bridge_roots and not game.acid and game.bugs[0].life>0 and p.x>5.25:
 			return _offer("ЛКМ","Удар хлыстом")
 		if game.acid and game.gates.is_empty() and not game.jump_strength and p.x>7.5:
@@ -316,7 +335,7 @@ func _draw() -> void:
 	if game==null:
 		return
 	var mid := size*0.5
-	if paused:
+	if paused or (game.chase and game.chase.cinematic()):
 		return
 	if game.won:
 		var elapsed: float = game.finish
@@ -324,7 +343,8 @@ func _draw() -> void:
 			_draw_sowing()
 			elapsed = game.sowing.since_launch(game.skills.found-1)
 		var t := smoothstep(0.52,1.44,elapsed)
-		_letters("Сад рассвета" if game.skills.found==6 else "Сад ожил",Vector2(mid.x,84-9*t),TITLE,64,Color(PAPER,t),5)
+		var title := "Сад рассвета" if game.skills.found==6 else "Сад ожил"
+		_letters("Снова цел" if game.hunt else title,Vector2(mid.x,84-9*t),TITLE,64,Color(PAPER,t),5)
 		if elapsed>=1.7:
 			_prompt(["","R    Сыграть ещё раз       Esc    Главное меню"])
 		return
@@ -332,13 +352,11 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO,size),Color(0.76,0.08,0.11,game.hurt*0.16))
 	if game.fall>0:
 		draw_rect(Rect2(Vector2.ZERO,size),Color(INK,0.79*game.fall))
-	if game.time<4.4 and not game.battled:
-		var t := (1.-smoothstep(3.,4.4,game.time))*smoothstep(0.,0.72,game.time)
-		_letters("Выше облаков",Vector2(166,60),TITLE,42,Color(PAPER,t),4)
 	if game.battled:
 		if game.preferences.show_hints:
 			if game.acid:
-				_letters("ПКМ",Vector2(155,60),ui,12,PAPER,3)
+				var echo: float = game.chase.venom.pulse if game.chase else 0.0
+				_letters("ПКМ",Vector2(155,60),ui,13,PAPER.lerp(Color("d2ff48"),echo),3)
 			if game.skills.core and game.skills.active:
 				_letters("Q",Vector2(197,60),ui,13,PAPER,3)
 		if game.skills.core and game.skills.found:
@@ -350,7 +368,7 @@ func _draw() -> void:
 			_health(bug.body.position+Vector3.UP*1.76,bug.life,11.0,5 if bug.kind==2 else 3)
 	# Follow the crown as it compresses. The sprout stays upright while feeding.
 	var height := 1.94 if game.sip > 0 else lerpf(1.87, 1.54, game.charge)
-	var meter_at: Vector2 = game.eye.unproject_position(game.player.position+Vector3.UP*height)
+	var meter_at: Vector2 = game.eye.unproject_position(game.player.position+Vector3.UP*height*game.slime.scale.y)
 	if game.sip>0:
 		_meter(meter_at,game.sip,ACID,13)
 	elif game.charge>0.0:

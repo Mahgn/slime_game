@@ -17,8 +17,38 @@ const LIGHT_RES := 312
 
 var rng := RandomNumberGenerator.new()
 var cut := RandomNumberGenerator.new()
-var geo := SurfaceTool.new()
-var glow := SurfaceTool.new()
+# Fill the final buffers during the paced build. SurfaceTool.commit used to
+# repack every vertex of a whole bank on the frame that finished it.
+class StoneBatch:
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+
+	func vertex(point: Vector3, normal: Vector3, color: Color) -> void:
+		points.append(point)
+		normals.append(normal)
+		colors.append(color)
+
+	func arrays() -> Array:
+		var result := []
+		result.resize(Mesh.ARRAY_MAX)
+		result[Mesh.ARRAY_VERTEX] = points
+		result[Mesh.ARRAY_NORMAL] = normals
+		result[Mesh.ARRAY_COLOR] = colors
+		return result
+
+	func upload() -> ArrayMesh:
+		var surface := ArrayMesh.new()
+		surface.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays())
+		points = PackedVector3Array()
+		normals = PackedVector3Array()
+		colors = PackedColorArray()
+		return surface
+
+var geo := StoneBatch.new()
+var _edge_cells: Dictionary[Vector2i,StoneBatch] = {}
+var _group_edges := false
+var glow := StoneBatch.new()
 var garden := Garden.new()
 var water := ShaderMaterial.new()
 var sky := ShaderMaterial.new()
@@ -70,8 +100,6 @@ func build(crossing := false, shared := false) -> void:
 	else:
 		add_to_group(&"garden_sky")
 		_lighting()
-	geo.begin(Mesh.PRIMITIVE_TRIANGLES)
-	glow.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if crossing:
 		spring_sites = Springs.SITES.slice(2)
 		if not shared_sky:
@@ -80,10 +108,21 @@ func build(crossing := false, shared := false) -> void:
 	else:
 		await _first_garden()
 	# Plants come last, once the entrances and all prop footprints are known.
+	# One region-wide mesh keeps every distant moss cushion in the camera
+	# and shadow passes. Partition only deferred stonework, in generation order.
+	var main_geo := geo
+	_group_edges = bank_rims.size() > 3
 	for place in _edging:
 		await _pace()
-		place.call()
+		await place.call()
 	_edging.clear()
+	_group_edges = false
+	geo = main_geo
+	for batch in _edge_cells.values():
+		if batch != main_geo:
+			await _pace()
+			_finish(batch, false)
+	_edge_cells.clear()
 	await _pace()
 	await _chips.finish(self,ROCK,_clearings,_pace)
 	_chips = null
@@ -193,20 +232,14 @@ func _first_garden() -> void:
 		_spring(index)
 
 func _lighting() -> void:
-	var bg := CanvasLayer.new()
-	bg.layer = -8
-	add_child(bg)
-	var plane := ColorRect.new()
-	bg.add_child(plane)
-	plane.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	plane.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sky.shader = SKY
 	sky.set_shader_parameter("drift",Vector2.ZERO)
 	sky.set_shader_parameter("wind",0.0)
 	sky.set_shader_parameter("weather",Vector3.ZERO)
 	sky.set_shader_parameter("evening",0.0)
-	plane.material = sky
-	plane.add_child(preload("res://scripts/return/horizon.gd").new())
+	var horizon := preload("res://scripts/return/horizon.gd").new()
+	horizon.setup(sky)
+	add_child(horizon)
 	water.shader = WATER
 	var overlay := CanvasLayer.new()
 	overlay.layer = 2
@@ -219,8 +252,7 @@ func _lighting() -> void:
 	shafts.material = veil
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
-	env.background_mode = Environment.BG_CANVAS
-	env.background_canvas_max_layer = -8
+	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("8baaff")
 	env.ambient_light_energy = 0.48
@@ -251,7 +283,10 @@ func _lighting() -> void:
 	fill.light_color = Color("b0e8ff")
 	fill.light_energy = 0.17
 
-func _finish(st: SurfaceTool, lit: bool) -> void:
+func _finish(st: StoneBatch, lit: bool) -> void:
+	if st.points.is_empty():
+		return
+	var surface := st.upload()
 	if lit:
 		var mat := StandardMaterial3D.new()
 		mat.vertex_color_use_as_albedo = true
@@ -259,24 +294,22 @@ func _finish(st: SurfaceTool, lit: bool) -> void:
 		mat.roughness = 0.89
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		st.set_material(mat)
+		surface.surface_set_material(0,mat)
 	else:
 		sky_source = get_tree().get_first_node_in_group(&"garden_sky")
 		stone.shader = preload("res://shaders/return/stone.gdshader")
-		st.set_material(stone)
+		surface.surface_set_material(0,stone)
 	var mesh := MeshInstance3D.new()
-	mesh.mesh = st.commit()
+	mesh.mesh = surface
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if lit else GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 	add_child(mesh)
 
 func _tri(a: Vector3,b: Vector3,c: Vector3,col: Color,lit := false) -> void:
 	var st := glow if lit else geo
 	var normal := (c-a).cross(b-a).normalized()
-	st.set_normal(normal)
-	st.set_color(col)
-	st.add_vertex(a)
-	st.add_vertex(b)
-	st.add_vertex(c)
+	st.vertex(a,normal,col)
+	st.vertex(b,normal,col)
+	st.vertex(c,normal,col)
 
 func _quad(a: Vector3,b: Vector3,c: Vector3,d: Vector3,col: Color,lit := false) -> void:
 	_tri(a,b,c,col,lit)
@@ -288,6 +321,18 @@ static func _at(p: Vector2,y: float) -> Vector3:
 # Mortar is recessed below the paving. Each exposed face breaks at a different
 # height before disappearing into the mist. The walking surface stays flat.
 func _bed(poly: PackedVector2Array, center: Vector2, y: float, deep: bool) -> void:
+	_prepare_bed(poly,center,y,deep).call()
+
+func _mortar(poly: PackedVector2Array, y: float) -> void:
+	# A fan would fill the mouth of a cove or cover chipped edges on bridges.
+	var triangles := Geometry2D.triangulate_polygon(poly)
+	for k in range(0,triangles.size(),3):
+		_tri(_at(poly[triangles[k]],y-0.034),_at(poly[triangles[k+1]],y-0.034),
+			_at(poly[triangles[k+2]],y-0.034),Color("596568"))
+
+# Reserve cuts and colours in the original random order. Submit buried faces
+# after the paving in the same mesh so the depth test can reject them early.
+func _prepare_bed(poly: PackedVector2Array, center: Vector2, y: float, deep: bool) -> Callable:
 	if deep:
 		garden.leaves.bed(poly, center, y)
 		_chips.bank(poly,y)
@@ -311,11 +356,6 @@ func _bed(poly: PackedVector2Array, center: Vector2, y: float, deep: bool) -> vo
 				fall *= 0.6
 				foot = foot.move_toward(center,minf(fall*0.68,foot.distance_to(center)*0.58))
 			base.append(_at(foot,y-fall))
-	# A fan would fill the mouth of a cove or cover chipped edges on bridges.
-	var triangles := Geometry2D.triangulate_polygon(poly)
-	for k in range(0,triangles.size(),3):
-		_tri(_at(poly[triangles[k]],y-0.034),_at(poly[triangles[k+1]],y-0.034),
-			_at(poly[triangles[k+2]],y-0.034),Color("596568"))
 	# Group neighbouring faces into hanging stone shelves. Stagger the
 	# fractures along the base without changing the plants' random stream.
 	var skirt := PackedVector3Array()
@@ -334,13 +374,22 @@ func _bed(poly: PackedVector2Array, center: Vector2, y: float, deep: bool) -> vo
 			var tooth := _at(center,y).lerp(rim[i],inset)
 			tooth.y = y-drop+fracture.randf_range(-0.25,0.22)
 			skirt.append(tooth)
+	var colors := PackedColorArray()
 	for i in rim.size():
-		var rock := Color(ROCK[cut.randi()%ROCK.size()])
+		colors.append(Color(ROCK[cut.randi()%ROCK.size()]))
+	return func() -> void:
+		_mortar(poly,y)
+		_draw_sides(rim,shoulder,base,skirt,colors,_at(center,y-5.8))
+
+func _draw_sides(rim: PackedVector3Array, shoulder: PackedVector3Array, base: PackedVector3Array,
+		skirt: PackedVector3Array, colors: PackedColorArray, bottom: Vector3) -> void:
+	for i in rim.size():
+		var rock := colors[i]
 		_quad(rim[i-1],shoulder[i-1],shoulder[i],rim[i],rock)
 		_quad(shoulder[i-1],base[i-1],base[i],shoulder[i],rock.darkened(0.17))
-		if deep:
+		if not skirt.is_empty():
 			_quad(base[i-1],skirt[i-1],skirt[i],base[i],rock.darkened(0.22))
-			_tri(skirt[i-1],_at(center,y-5.8),skirt[i],rock.darkened(0.31))
+			_tri(skirt[i-1],bottom,skirt[i],rock.darkened(0.31))
 
 # Broken corners, a narrow catch light and a chipped skirt instead of gridded grout.
 func _flag(poly: PackedVector2Array, y: float, col: Color) -> void:
@@ -368,6 +417,14 @@ func _flag(poly: PackedVector2Array, y: float, col: Color) -> void:
 
 # Projecting rock spurs under the lip. Small, flattened outcrops carry the moss.
 func _outcrop(p: Vector3, r: float, h: float, col: Color, moss := false, core := Vector3.ZERO) -> void:
+	if _group_edges:
+		var cell := Vector2i(roundi(p.x/24.0),roundi(p.z/24.0))
+		if not _edge_cells.has(cell):
+			if _edge_cells.is_empty():
+				_edge_cells[cell] = geo
+			else:
+				_edge_cells[cell] = StoneBatch.new()
+		geo = _edge_cells[cell]
 	var low := PackedVector3Array()
 	var high := PackedVector3Array()
 	var axis := cut.randf()*TAU
@@ -431,9 +488,7 @@ func _smooth_band(lower: PackedVector3Array,upper: PackedVector3Array,
 
 
 func _smooth_vertex(point: Vector3,normal: Vector3,col: Color) -> void:
-	geo.set_color(col)
-	geo.set_normal(normal)
-	geo.add_vertex(point)
+	geo.vertex(point,normal,col)
 
 
 func _solid(poly: PackedVector2Array,y: float) -> void:
@@ -507,6 +562,7 @@ func _grow_meadow(start: Vector2, end: Vector2, petal: Color) -> void:
 	var gap := drift.randf_range(0.13,0.32)
 	var count := ceili(start.distance_to(end)*1.95)
 	for i in count:
+		await _pace()
 		var u := (i+drift.randf_range(0.1,0.9))/count
 		var t := u*(1.0-gap)+(gap if u>split else 0.0)
 		var arc := side*(sin(t*PI)*bend+drift.randf_range(-0.57,0.57))
@@ -533,7 +589,7 @@ func _island(x: float,z: float,y: float,w: float,d: float,profile: Array) -> voi
 	elif profile == Shore.SANCTUARY:
 		Shore.stitch(outline,Vector2(11.45,-15.6),Vector2.UP,global_position)
 	_solid(outline,y)
-	_bed(outline,Vector2(x,z),y,true)
+	var bed := _prepare_bed(outline,Vector2(x,z),y,true)
 	# The lower clearing is paved with the lookout, across both approaches.
 	if profile != Shore.CLEARING:
 		var seeds := _paving_pins(x,z,w,d)
@@ -550,6 +606,7 @@ func _island(x: float,z: float,y: float,w: float,d: float,profile: Array) -> voi
 			surface = Geometry2D.merge_polygons(outline,Shore.trace(Shore.SPUR))[0]
 			seeds.append_array([Vector2(5.89,-7.71),Vector2(5.54,-6.61),Vector2(6.11,-5.58)])
 		_pave(surface,y,seeds)
+	bed.call()
 	for i in outline.size():
 		var u := outline[i-1]
 		var v := outline[i]
@@ -763,7 +820,7 @@ func _weather(model: Node3D, arch := false) -> void:
 				continue
 			if not masonry.has(original):
 				var slab := ShaderMaterial.new()
-				slab.shader = preload("res://shaders/return/stone.gdshader")
+				slab.shader = preload("res://shaders/return/masonry.gdshader")
 				if limestone:
 					slab.set_shader_parameter("limestone",original.albedo_color)
 				else:
@@ -848,7 +905,9 @@ func halo(p: Vector3,col: Color,width: float) -> Node3D:
 
 func _arch(p: Vector3) -> void:
 	for s: int in [-1,1]:
+		await _pace()
 		_tower(p+Vector3(s*2.15,0,0),2.6,true)
+	await _pace()
 	var crown := preload("res://assets/return/arch.glb").instantiate() as Node3D
 	crown.position = p+Vector3.UP*2.6
 	add_child(crown)

@@ -5,6 +5,7 @@ const UP := Vector3.UP
 const ACROSS := [-1.0, -0.92, -0.65, -0.31, -0.07, 0.0, 0.07, 0.31, 0.65, 0.92, 1.0]
 const STEPS := 18
 
+var petal_mesh: ArrayMesh
 var _petals := ShaderMaterial.new()
 var _light := ShaderMaterial.new()
 var _halo: MeshInstance3D
@@ -23,9 +24,15 @@ func build(pace := Callable()) -> void:
 			if pace.is_valid():
 				await pace.call()
 			_blade(layer, i, count)
+	if pace.is_valid():
+		await pace.call()
 	_receptacle()
-	_stamens()
+	await _stamens(pace)
+	if pace.is_valid():
+		await pace.call()
 	_seed(UP * 0.78, UP * 1.1, Vector3(0.5, 0.62, 0.5), true)
+	if pace.is_valid():
+		await pace.call()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _furled
@@ -33,12 +40,12 @@ func build(pace := Callable()) -> void:
 	arrays[Mesh.ARRAY_TEX_UV2] = _height_phase
 	arrays[Mesh.ARRAY_COLOR] = _colors
 	arrays[Mesh.ARRAY_INDEX] = _indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	petal_mesh = ArrayMesh.new()
+	petal_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_petals.shader = preload("res://shaders/return/thunderflower.gdshader")
-	mesh.surface_set_material(0,_petals)
 	var body := MeshInstance3D.new()
-	body.mesh = mesh
+	body.mesh = petal_mesh
+	body.material_override = _petals
 	body.custom_aabb = AABB(Vector3(-2.6,-0.1,-2.6),Vector3(5.2,3.4,5.2))
 	add_child(body)
 	_light.shader = preload("res://shaders/return/halo.gdshader")
@@ -169,8 +176,10 @@ func _receptacle() -> void:
 				_stitch(21)
 
 
-func _stamens() -> void:
+func _stamens(pace: Callable) -> void:
 	for i in 10:
+		if pace.is_valid():
+			await pace.call()
 		var angle := (i+0.5)*TAU/10 + 0.076*sin(i*3.6)
 		var d := _out(angle)
 		var across := _out(angle+PI*0.5)

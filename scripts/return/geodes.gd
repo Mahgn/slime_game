@@ -1,5 +1,5 @@
 extends RefCounted
-## A single opaque mesh for the garden. Each growth has a fixed foot, an
+## A single opaque mesh per bank. Each growth has a fixed foot, an
 ## oblique fracture and a small terminal plane cut across the long facets.
 const QUARTZ := preload("res://shaders/return/geode.gdshader")
 const UP := Vector3.UP
@@ -16,14 +16,20 @@ func _init() -> void:
 	_motes.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 
-func finish(parent: Node3D, materials: Dictionary) -> void:
-	materials[&"geodes"] = _batch(parent, "Geodes", _faces, QUARTZ)
-	materials[&"glints"] = _batch(parent, "Glints", _motes, preload("res://shaders/return/geode_motes.gdshader"))
+func finish(parent: Node3D, materials: Dictionary, bank: int) -> void:
+	# The whole garden still updates just one pair of wind and focus uniforms.
+	if not materials.has(&"geodes"):
+		var stone := ShaderMaterial.new()
+		stone.shader = QUARTZ
+		materials[&"geodes"] = stone
+		var glint := ShaderMaterial.new()
+		glint.shader = preload("res://shaders/return/geode_motes.gdshader")
+		materials[&"glints"] = glint
+	_batch(parent, "Geodes%d" % bank, _faces, materials[&"geodes"])
+	_batch(parent, "Glints%d" % bank, _motes, materials[&"glints"])
 
 
-func _batch(parent: Node3D, label: String, st: SurfaceTool, shader: Shader) -> ShaderMaterial:
-	var mat := ShaderMaterial.new()
-	mat.shader = shader
+func _batch(parent: Node3D, label: String, st: SurfaceTool, mat: ShaderMaterial) -> void:
 	st.set_material(mat)
 	var mesh := MeshInstance3D.new()
 	mesh.name = label
@@ -32,7 +38,6 @@ func _batch(parent: Node3D, label: String, st: SurfaceTool, shader: Shader) -> S
 	if st == _motes:
 		mesh.extra_cull_margin = 1.8
 	parent.add_child(mesh)
-	return mat
 
 
 func cluster(p: Vector3, height: float, layout: RandomNumberGenerator, narrow: bool) -> void:

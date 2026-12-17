@@ -139,6 +139,8 @@ func pose(delta: float, facing: Vector3, charge: float, casting: float, hurt: fl
 	if delta > 0.0 and facing.length_squared() > 0.001:
 		var aim := atan2(facing.x, facing.z)
 		_turn = aim if locked else lerp_angle(_turn, aim, 1.0 - exp(-delta * 17.0))
+	if offstage and delta > 0.0:
+		return
 	_body.rotation.y = _turn
 	var spring := casting*casting
 	var coil := smoothstep(0.0, 0.83, charge)
@@ -161,8 +163,11 @@ func collapse(delta: float, sip: float) -> void:
 	if hold > 0.0:
 		hold = maxf(0.0, hold-delta)
 		return
+	var before := _fall
 	_fall = minf(1.0, _fall + delta*3.75)
 	_advance(delta, 0.0, 1.0-_fall)
+	if offstage and before >= 1.0:
+		return
 	_body.scale = Vector3.ONE.lerp(Vector3(0.82, 0.56, 0.82), _fall) * (1.0 - 0.45*sip)
 	_face.rotation.x = lerpf(_face.rotation.x, 0.06, _fall)
 	_face.position = _face.position.lerp(UP*0.39, _fall)

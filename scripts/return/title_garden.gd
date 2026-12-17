@@ -267,7 +267,7 @@ func _block(_p: Vector3, _r: float, _h: float) -> void:
 	pass
 
 
-func _finish(st: SurfaceTool, lit: bool) -> void:
+func _finish(st: StoneBatch, lit: bool) -> void:
 	if not lit:
 		super._finish(st, lit)
 

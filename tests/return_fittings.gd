@@ -50,25 +50,34 @@ func _run() -> void:
 	for i in 3:
 		await physics_frame
 	space = game.get_world_3d().direct_space_state
+	var crown = route.zones[route.REGIONS.find("crown")]
+	var winding_count := 0
 	for link in spans:
-		_check_bridge(link, land)
+		var winding: bool = link in crown.hidden
+		if winding:
+			winding_count += 1
+		_check_bridge(link, land, winding)
+	if winding_count != 2 or crown.hidden.size() != 2:
+		print("FAIL expected two winding bridges to the outer gardens")
+		failures += 1
+	var lower_guides := 0
 	for model in game.find_children("*", "Node3D", true, false):
 		if model.scene_file_path == "res://assets/return/lantern.glb":
 			print("FAIL old lamp ", model.global_position)
 			failures += 1
 		if model is Fireflies:
 			_check_guide(model)
-	if guides - bridge_guides != 47 or courses == 0 or probes == 0:
-		print("FAIL expected 47 guides on land and a tested bridge route")
+			if model.get_parent() == crown and is_equal_approx(model.position.y, crown.Lift.LOW.y + Fireflies.HEIGHT):
+				lower_guides += 1
+	if guides - bridge_guides - lower_guides != 47 or lower_guides != 1 or courses == 0 or probes == 0:
+		print("FAIL expected 47 upper guides, one lower guide and a tested bridge route")
 		failures += 1
-	print("guides=", guides, " on_bridges=", bridge_guides, " bridges=", spans.size(), " decks=", courses,
+	print("guides=", guides, " on_bridges=", bridge_guides, " lower=", lower_guides,
+		" bridges=", spans.size(), " winding=", winding_count, " decks=", courses,
 		" probes=", probes, " max_overlap_m2=", max_overlap)
 	print("FAILED CHECKS ", failures)
 	space = null
-	game._stop_effects()
-	game.queue_free()
-	for i in 5:
-		await process_frame
+	await preload("res://tests/return_teardown.gd").dispose(game)
 	quit(0 if failures == 0 else 1)
 
 
@@ -132,7 +141,10 @@ func _lit(stone: ShaderMaterial, center: Vector2) -> bool:
 	return Rect2i(Vector2i.ZERO,image.get_size()).has_point(px) and image.get_pixelv(px).g >= 0.9
 
 
-func _check_bridge(link, land: Array) -> void:
+func _check_bridge(link, land: Array, winding: bool) -> void:
+	if link._winding != winding:
+		print("FAIL unexpected bridge path at ", link.global_position)
+		failures += 1
 	var cover := land.duplicate()
 	var count := 0
 	for node in link.find_children("*", "Node3D", true, false):
@@ -153,12 +165,13 @@ func _check_bridge(link, land: Array) -> void:
 					failures += 1
 		courses += 1
 		cover.append(deck)
-	# Retain a direct path and test the full width along the curve as well.
+	# Only the two Crown detours bend away from the straight checkpoint line.
+	# Keep all five lanes on those bends and the direct central lanes elsewhere.
 	var n := ceili(link.span / 0.04)
 	for lane in [-1.4, -0.5, 0.0, 0.5, 1.4]:
 		for i in n:
 			var t := (i + 0.5) / n
-			var x: float = link.axis(t) + lane if absf(lane) > 1.0 else lane
+			var x: float = link.axis(t) + lane if winding or absf(lane) > 1.0 else lane
 			var p: Vector3 = link.to_global(Vector3(x, 0, -link.ORIGIN_OFFSET-link.span*t))
 			probes += 1
 			if not _covered(Vector2(p.x, p.z), cover):

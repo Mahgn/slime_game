@@ -67,6 +67,7 @@ static func dissolve(body: StaticBody3D, point: Vector3) -> void:
 	var layers: Array[ShaderMaterial] = []
 	for i in briar.mesh.get_surface_count():
 		var layer := _surface(briar.get_active_material(i))
+		layer.set_shader_parameter("bile", body.has_meta("cover"))
 		layer.set_shader_parameter("impact", origin)
 		layer.set_shader_parameter("reach", reach)
 		briar.set_surface_override_material(i, layer)

@@ -71,8 +71,8 @@ func splat(point: Vector3, direction: Vector3, hostile: bool, strong := false) -
 	_spawn(point, 0.39, _spray.bind(direction, CORAL if hostile else SAP, false, strong))
 
 
-func shot(at: Vector3, hostile: bool, velocity: Vector3) -> Node3D:
-	return _spawn(at, 0, _flight.bind(hostile, velocity))
+func shot(at: Vector3, hostile: bool, velocity: Vector3, acid_core := false, receiver: Node3D = null) -> Node3D:
+	return _spawn(at, 0, _flight.bind(hostile, velocity, acid_core, receiver))
 
 
 func siphon(from: Vector3, to: Vector3, progress: float) -> void:
@@ -158,7 +158,7 @@ func _spray(fx: Brush, direction: Vector3, color: Color, melee: bool, strong: bo
 		fx.bead(at, radius, Color(ink, fade), tail, 1.0 + 1.13*(1.0-t))
 
 
-func _flight(fx: Brush, hostile: bool, velocity: Vector3) -> void:
+func _flight(fx: Brush, hostile: bool, velocity: Vector3, acid_core: bool, receiver: Node3D) -> void:
 	var view := fx.right.cross(fx.up)
 	var side := view.cross(velocity).normalized()
 	var tint := CORAL if hostile else SAP
@@ -188,6 +188,15 @@ func _flight(fx: Brush, hostile: bool, velocity: Vector3) -> void:
 		fx.bead(at, 0.085 * (1.0-s), Color(tint, 1.0-s), velocity, 1.37)
 	fx.disc(head, radius*2.9, Color(tint, 0.56), true, 18)
 	fx.bead(head, radius, tint, velocity, 1.04 if hostile else 1.86)
+	if acid_core:
+		fx.bead(head+view*0.018, radius*0.71, ACID, velocity, 1.08)
+	if is_instance_valid(receiver):
+		var gap := receiver.position+Vector3.UP*0.53-fx.position
+		if gap.dot(velocity)>0 and gap.length_squared()<3.35*3.35:
+			# The glint leads the lash by its extension time.
+			var flash := smoothstep(3.35,2.52,gap.length())*smoothstep(0.7,1.52,gap.length())
+			fx.disc(head,radius*3.6,Color(ACID,flash*0.69),true,14)
+			fx.bead(head+view*0.04,radius*0.71,Color(PEARL,flash),side,1.18)
 
 
 func _transfer(fx: Brush) -> void:
